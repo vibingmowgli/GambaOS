@@ -1,5 +1,9 @@
 # What's new
 
+## 1.11.1
+- Phone: the games in the Slots folder no longer spill out of the folder on the home screen
+- Phone: folders make room for more games, so you always see all of them when you open one
+
 ## 1.11.0
 - New game: Wailing Caverns, a six-reel slot for 2 to 5 players with 729 ways to win, growing up to 4,096
 - Winning symbols fall out and new ones drop in, so one spin can win many times

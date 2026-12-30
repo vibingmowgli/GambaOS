@@ -1,7 +1,7 @@
 ## Interface: 11509, 11600, 11601, 16001
 ## Title: |cffffd100Gamba|r|cffffffffOS|r
 ## Notes: A phone and laptop with party games. Type /gamba
-## Version: 1.11.0
+## Version: 1.11.1
 ## SavedVariables: GambaOSDB
 ## IconTexture: Interface\AddOns\GambaOS\Textures\icon.tga
 ## AddonCompartmentFunc: GambaOS_OnCompartmentClick

@@ -215,9 +215,17 @@ local function BuildHome(d, screen)
 		b.name:SetPoint("TOP", b, "BOTTOM", 0, -9)
 		b.name:SetText(title)
 
-		local rows = math.ceil(#names / 2)
+		-- Öppen mapp: två spel i bredd, tre om det är fler än sex. Alla ska synas på en gång.
+		local cols = #names > 6 and 3 or 2
+		local rows, wide = math.ceil(#names / cols), 376 / cols
+		local full = cols == 2 and BIG or 104
+		local tall = full + 52
+		-- Stängd mapp: två små bilder i bredd, tre om det är fler än fyra, så att de ryms i rutan.
+		local across = #names > 4 and 3 or 2
+		local down, step = math.ceil(#names / across), across == 2 and 80 or 57
+		local tiny = across == 2 and 70 or 50
 		local panel = CreateFrame("Frame", nil, dim)
-		panel:SetSize(PANEL, rows * 200 + 24)
+		panel:SetSize(PANEL, rows * tall + 24)
 		panel:EnableMouse(true) -- klick mellan ikonerna stänger inte mappen
 		panel:RegisterForDrag("LeftButton")
 		panel:SetScript("OnDragStart", dim:GetScript("OnDragStart"))
@@ -232,24 +240,27 @@ local function BuildHome(d, screen)
 		for n, name in ipairs(names) do
 			local app
 			for _, a in ipairs(APPS) do if a[1] == name then app = a end end
-			local col, row = (n - 1) % 2, math.floor((n - 1) / 2)
+			local col, row = (n - 1) % cols, math.floor((n - 1) / cols)
+			local x, y = (n - 1) % across, math.floor((n - 1) / across)
 			-- Den lilla bilden på mappen
 			local mini = CreateFrame("Frame", nil, b)
-			mini:SetSize(70, 70)
-			mini:SetPoint("CENTER", b, "CENTER", col * 80 - 40, 40 - row * 80)
+			mini:SetSize(tiny, tiny)
+			mini:SetPoint("CENTER", b, "CENTER", (x - (across - 1) / 2) * step, ((down - 1) / 2 - y) * step)
+			b.minis = b.minis or {}
+			b.minis[n] = mini
 			AddIcon(mini, app, 3)
 			-- Den stora i den öppna mappen
 			local big = CreateFrame("Button", nil, panel)
-			big:SetSize(BIG, BIG)
-			big:SetPoint("CENTER", panel, "TOP", col * 188 - 94, -96 - row * 200)
+			big:SetSize(full, full)
+			big:SetPoint("CENTER", panel, "TOP", (col - (cols - 1) / 2) * wide, -22 - full / 2 - row * tall)
 			AddIcon(big, app, 6)
 			AddBadge(big, { name }, 38)
-			big.name = AB.Text(big, 18)
+			big.name = AB.Text(big, cols == 2 and 18 or 13)
 			big.name:SetPoint("TOP", big, "BOTTOM", 0, -7)
 			big.name:SetText(app[3] and name or "Coming soon")
 			if app[3] then
-				big:SetScript("OnEnter", function() big:SetSize(BIG + 8, BIG + 8) end)
-				big:SetScript("OnLeave", function() big:SetSize(BIG, BIG) end)
+				big:SetScript("OnEnter", function() big:SetSize(full + 8, full + 8) end)
+				big:SetScript("OnLeave", function() big:SetSize(full, full) end)
 				big:SetScript("OnClick", function() app[3]() end)
 			end
 		end
