@@ -87,12 +87,19 @@ function C.Gain(e, i)
 	return C.Return(e.last[i], e.hist[#e.hist]) * C.Times(#e.hist)
 end
 
-local function Resolve(e)
+-- Alla har låst, eller tiden är ute. Först nu öppnas satsningarna (e.open), och kulan rullar.
+function C.Roll(e)
+	if e.phase ~= "b" then return false end
+	for i, seat in ipairs(e.seats) do
+		if not seat.out then
+			seat.bets = seat.locked and C.Unpack(e.open[i]) or e.bots[i] and C.BotBets(e.random) or C.Complete({}, e.random)
+		end
+	end
 	local n, last = e.random(0, 36), {}
 	e.hist[#e.hist + 1] = n
 	for i, seat in ipairs(e.seats) do
 		last[i] = not seat.out and seat.bets or false
-		seat.bets, seat.locked = nil, nil
+		seat.bets, seat.locked, seat.seal = nil, nil, nil
 	end
 	e.last, e.ev = last, "r"
 	local best, count, first = -1, 0, 1
@@ -103,31 +110,39 @@ local function Resolve(e)
 			if seat.total == best then count = count + 1 end
 		end
 	end
-	if #e.hist < e.limit then return end
+	if #e.hist < e.limit then return true end
 	if count == 1 then
 		e.phase, e.turn = "d", first
-		return
+		return true
 	end
 	e.limit = e.limit + 1 -- lika: de som delar ledningen snurrar igen
 	for _, seat in ipairs(e.seats) do seat.out = seat.out or seat.total < best end
-end
-
--- En spelare låser sin satsning. När den sista gjort det rullar kulan. Svarar om det gick.
-function C.Lock(e, i, spin, bets)
-	local seat = e.seats[i]
-	if e.phase ~= "b" or not seat or seat.out or seat.locked or spin ~= C.Spin(e) or not bets then return false end
-	seat.locked, seat.bets, e.ev = true, bets, "l"
-	for _, other in ipairs(e.seats) do
-		if not other.out and not other.locked then return true end
-	end
-	Resolve(e)
 	return true
 end
 
--- En ny värd vet inte vad de andra satsat. Deras spel skickar det igen.
-function C.Unlock(e)
-	for _, seat in ipairs(e.seats) do seat.locked, seat.bets = nil, nil end
-	e.ev = "l"
+-- En spelare låser sin satsning. Bara fingeravtrycket (seal) syns för de andra. Svarar om det gick.
+function C.Lock(e, i, spin, seal)
+	local seat = e.seats[i]
+	if e.phase ~= "b" or not seat or seat.out or seat.locked or spin ~= C.Spin(e) or not seal then return false end
+	seat.locked, seat.seal, e.ev = true, seal, "l"
+	return true
+end
+
+-- Allt som behövs för att spela vidare, även fingeravtrycken.
+function C.Save(e)
+	local seals = {}
+	for i, seat in ipairs(e.seats) do seals[i] = seat.seal or "-" end
+	return C.Encode(e) .. "|" .. table.concat(seals, ",")
+end
+function C.Load(text)
+	local view, seals = text:match("^(.-)|(.*)$")
+	local e, i = view and C.Decode(view), 0
+	if not e then return nil end
+	for seal in seals:gmatch("[^,]+") do
+		i = i + 1
+		e.seats[i].seal = seal ~= "-" and seal or nil
+	end
+	return e
 end
 
 -- Bottarna: några vanliga sätt att spela. Alla ger samma sak i längden.

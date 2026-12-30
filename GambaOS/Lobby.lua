@@ -1,8 +1,9 @@
 -- Lobbyn som spelen delar: partyledaren skapar och bjuder in med ett klick, de inbjudna går med själva.
--- Värdens dator är facit. Lobbyn (ROS) och spelets läge (ST) skickas alltid i sin
--- helhet och upprepas, så ett tappat meddelande lagar sig självt.
+-- Lobbyn (ROS) skickas alltid i sin helhet och upprepas, så ett tappat meddelande lagar sig självt.
+-- Själva spelet räknar alla ut själva, se Fair.lua. Värden bestämmer bara i vilken ordning dragen kommer,
+-- och läget (ST) som hen skickar är bara till för att den som missat något ska märka det.
 -- Försvinner värden mitt i ett spel tar en annan spelare över: partyledaren först, sedan i bordets
--- ordning. Hen frågar om någon har ett nyare läge (TAKE, svaret är HV) och fortsätter därifrån.
+-- ordning. Hen säger vilket läge hen har (TAKE), de andra skickar det hen missat, och spelet fortsätter därifrån.
 -- Lobbyns term ökar vid varje byte. Är två värdar samtidigt gäller den högsta.
 local _, AB = ...
 
@@ -37,12 +38,11 @@ function AB.BuyIn(room) return room.stake > 0 and " Buy in: " .. AB.DeathArt.Com
 --   Refresh(), Visible(), Open() (visar spelets fönster)
 --   Reset(closed)     läget försvinner. closed: även spelet, inte bara rundan
 --   Message(text)     text i bandet
---   State()           spelets läge som text, eller nil (bara värden)
---   Receive(text)     nytt läge från värden
---   Act(guid, ...)    en spelares val (bara värden)
---   Drop(plats, bot)  platsen blev tom (bot = nil, i lobbyn) eller togs över av en bot
+--   Receive(text)     nytt läge att visa
+--   Plan(läge, efter) värden: ställ klockan för nästa drag. efter: direkt efter ett drag
+--   Drop(plats)       platsen blev tom i lobbyn
 --   Over()            sant när rundan är slut
---   Resume(text)      jag är ny värd: fortsätt från läget. Svarar om det gick
+-- och reglerna som Fair.lua behöver: Fresh, Step, Duty, Encode, Save, Load och ibland Out, Sealed och Left
 --   Invited(vem, rum) text till den som är inbjuden
 -- Lobbyn ger game och invite: { id, host, ids, wait, playing } plus inställningarna.
 -- wait är { guid, läge } för dem i partyt som inte gått med. I meddelandet följer inbjudans nummer med,
@@ -56,8 +56,9 @@ function AB.Lobby(o)
 	local heard, lastSync = 0, -100 -- när värden senast hördes av, och när vi senast frågade
 	local watching, leaving = false, false
 	local lost, passed, take -- när värden försvann, om hen lämnat över, och mitt pågående övertagande
-	local latest -- { id, n, text } senaste läget från värden
-	local Post = AB.Outbox(o.prefix, { "END", "PASS", "TAKE", "HV", "LEAVE", "SEEN", "DEC", "JOIN", "ROS", "ST", "ACT", "SYNC" })
+	local raised -- när insatsen senast höjdes, enligt värden
+	local Fair, Forged = AB.Fair, AB.Fair.Forged
+	local Post = AB.Outbox(o.prefix, { "END", "PASS", "TAKE", "LEAVE", "SEEN", "DEC", "JOIN", "ROS", "ST", "ACT", "SYNC" })
 	L.Post = Post
 
 	local function Hosting() return L.game ~= nil and L.game.host == Me() end
@@ -75,11 +76,16 @@ function AB.Lobby(o)
 	-- Jag har en värd igen, eller inget spel.
 	local function Settle() lost, passed, take = nil, nil, nil end
 
-	-- Sparar läget om det är nyare än det jag har. Alla spelens lägen börjar med sitt nummer.
-	local function Keep(id, text)
-		local n = tonumber(text:match("^%d+")) or 0
-		if not latest or latest.id ~= id or n > latest.n then latest = { id = id, n = n, text = text } end
+	-- Omgången jag spelar i, eller nil.
+	local function Run()
+		local run = L.game and Fair.Run(L.game.id)
+		if run and run.lobby == L and not run.dead then return run end
 	end
+	local function Live()
+		local run = Run()
+		return run and not run.over and run or nil
+	end
+	function L.Taking() return take ~= nil end
 
 	local names = {}
 	local function Name(id)
@@ -147,6 +153,8 @@ function AB.Lobby(o)
 		local parts = { game.id, game.host, game.playing and "p" or "l", table.concat(game.ids, ","), table.concat(wait, ",") }
 		for _, field in ipairs(o.fields) do parts[#parts + 1] = game[field] end
 		parts[#parts + 1] = game.term -- sist, så att äldre versioner inte märker den
+		if (game.stake or 0) > (game.staked or 0) and game.sent then game.raised = GetTime() end
+		game.staked = game.stake
 		local text = table.concat(parts, ";")
 		if changed and text == game.sent and GetTime() - game.sentAt < BEAT then return false end
 		game.sent, game.sentAt = text, GetTime()
@@ -156,8 +164,8 @@ function AB.Lobby(o)
 	L.PostRoster = PostRoster
 
 	local function PostState()
-		local text = L.game.playing and o.State()
-		if text then Post("ST", L.game.id, text) end
+		local run = L.game.playing and Run()
+		if run and run.engine then Post("ST", L.game.id, o.Encode(run.engine)) end
 	end
 
 	function L.AddBot()
@@ -172,25 +180,113 @@ function AB.Lobby(o)
 		o.Refresh()
 	end
 
-	-- En spelare försvinner: ur lobbyn direkt, i ett spel tar en bot över platsen.
+	-- En spelare försvinner: ur lobbyn direkt, i ett spel tar en bot över platsen när draget som pågår är klart.
 	local function HostDrop(id)
-		local game, seat = L.game, Seat(id)
-		if not seat or id == Me() then return end
-		if not game.playing then
+		local game, seat, run = L.game, Seat(id), Run()
+		if not seat or id == Me() or game.playing and run and run.over then return end
+		if game.playing and run and run.ready then
+			Fair.Drop(run, seat)
+			return
+		elseif not game.playing then
 			table.remove(game.ids, seat)
 			o.Drop(seat)
 		else
-			for i = 1, #o.bots do
-				if not Seat("b" .. i) then
-					game.ids[seat] = "b" .. i
-					o.Drop(seat, "b" .. i)
-					break
-				end
-			end
+			L.Unready(id)
+			return
 		end
 		PostRoster()
 		o.Refresh()
 	end
+
+	-----------------------------------------------------------------------
+	-- Spelet, som alla räknar ut var för sig (Fair.lua)
+	-----------------------------------------------------------------------
+	-- Värden börjar en omgång. extra: fler tal som spelet behöver än o.fields.
+	function L.Begin(extra)
+		local game = L.game
+		local wait = game.raised and game.raised + 2.5 - GetTime() or 0
+		local people = false
+		for _, id in ipairs(game.ids) do people = people or not IsBot(id) and id ~= Me() end
+		if wait > 0 and people and not game.starting then
+			-- Insatsen höjdes just. Alla ska hinna se den.
+			game.starting = true
+			o.Message("Starting...")
+			o.Refresh()
+			C_Timer.After(wait, function()
+				game.starting = nil
+				if L.game == game and not game.playing then L.Begin(extra) end
+			end)
+			return
+		elseif game.starting then
+			return
+		end
+		game.playing = true
+		local values = {}
+		for i, field in ipairs(o.fields) do values[i] = game[field] end
+		for _, value in ipairs(extra or {}) do values[#values + 1] = value end
+		game.extra = extra
+		o.Reset(false)
+		o.Message("Shuffling...")
+		PostRoster()
+		Fair.Begin(L, o.app, values)
+		o.Refresh()
+	end
+
+	-- Någon svarade inte när spelet skulle börja. En bot tar platsen, och vi börjar om.
+	function L.Unready(id)
+		local seat = Seat(id)
+		for i = 1, #o.bots do
+			if seat and not Seat("b" .. i) then
+				L.game.ids[seat] = "b" .. i
+				break
+			end
+		end
+		L.Begin(L.game.extra)
+	end
+
+	-- Värden vill börja. Gäller den insats jag sett och haft tid att säga nej till? Svarar om det går bra.
+	function L.Agree(ids, params)
+		local game = L.game
+		for i, field in ipairs(o.fields) do
+			local value = tonumber(params[i])
+			if not value then return false end
+			if field == "stake" and (value > game.stake or raised and GetTime() - raised < 1) then return false end
+			game[field] = value
+		end
+		game.ids, game.playing = { unpack(ids) }, true
+		o.Reset(false)
+		o.Message("Shuffling...")
+		o.Refresh()
+		return true
+	end
+
+	-- Ett drag är klart. still: inget som syns har ändrats.
+	function L.Moved(text, still)
+		if not still then o.Receive(text) end
+		if not L.game then return end
+		if Hosting() then
+			Post("ST", L.game.id, text)
+			if still then PostRoster(true) end
+		end
+		if still then o.Refresh() end
+	end
+
+	-- Mitt val. secret: en del som de andra inte får se förrän alla valt. n: läget valet gäller, om det spelar roll.
+	function L.Play(act, arg, secret, n)
+		local run = Live()
+		local mine = Seat(Me())
+		if not run or not mine then return end
+		arg = Fair.Choose(run, act, arg or "", secret)
+		if Hosting() then Fair.Move(run, mine, act, arg, n) else Post("ACT", L.game.id, Me(), n or "", act, arg) end
+	end
+	-- Värden: en bot, eller någon som inte hinner. Plats 0: alla som inte valt.
+	function L.Auto(seat)
+		local run = Live()
+		return run ~= nil and Hosting() and Fair.Auto(run, seat)
+	end
+	-- Värden: spelaren är borta, och ska inte vara med längre.
+	function L.Gone(seat) HostDrop(L.game.ids[seat]) end
+	function L.Now() local run = Run() return run and run.n or 0 end -- lägets nummer
 
 	-- Bara de som värden klickar på blir inbjudna.
 	local function Invite(id)
@@ -218,11 +314,17 @@ function AB.Lobby(o)
 	-- final: spelet är borta för gott, annars kan det komma tillbaka när värden hörs igen.
 	local function CloseGame(text, final)
 		if L.game and final then ended[L.game.id] = true end
+		if L.game and Live() then Fair.Leave(L.game.id) end -- följer med på håll, så att jag vet vem som vann
 		L.game = nil
 		Settle()
 		o.Reset(true)
 		o.Message(text or "")
 		o.Refresh()
+	end
+
+	-- Skyddet stoppade spelet, eller så tog en bot min plats.
+	function L.Stop(id, text)
+		if L.game and L.game.id == id then CloseGame(text, true) end
 	end
 
 	-- Värden stämmer av bordet mot partyt.
@@ -283,7 +385,7 @@ function AB.Lobby(o)
 	-- En match i en turnering: bordet är redan bestämt och spelet börjar direkt.
 	function L.Match(id, ids)
 		if L.game then L.Quit() end
-		L.invite, latest = nil, nil
+		L.invite = nil
 		Settle()
 		o.Reset(true)
 		o.Message("")
@@ -305,6 +407,7 @@ function AB.Lobby(o)
 	-- Tillbaka till lobbyn med samma spelare, för att ändra något eller släppa in fler.
 	function L.Back()
 		L.game.playing = false
+		L.game.raised = nil
 		o.Reset(false)
 		PostRoster()
 		o.Refresh()
@@ -437,7 +540,7 @@ function AB.Lobby(o)
 		game.host, game.term, game.raw = Me(), take.term, nil
 		game.wait, game.invited, game.count, game.reply, game.asked, game.gone = {}, {}, {}, {}, {}, {}
 		Settle()
-		if not latest or latest.id ~= game.id or not o.Resume(latest.text) then
+		if not Fair.Take(L) then
 			Post("END", game.id)
 			CloseGame("The host left the game.", true)
 			return
@@ -467,7 +570,7 @@ function AB.Lobby(o)
 			if id == Me() and GetTime() - lost >= (passed and 0 or AWAY) + (i - 1) * NEXT then
 				local mine = { term = game.term + 1 }
 				take = mine
-				Post("TAKE", game.id, Me(), latest and latest.id == game.id and latest.n or 0)
+				Post("TAKE", game.id, Me(), L.Now())
 				C_Timer.After(1.2, function()
 					if take == mine and L.game and L.game.id == game.id and not Hosting() then TakeOver() end
 				end)
@@ -506,6 +609,8 @@ function AB.Lobby(o)
 	-- Mottagna meddelanden
 	-----------------------------------------------------------------------
 	local HANDLERS = {}
+	-- Alla dessa säger vem de kommer från. Stämmer det inte med avsändaren är de förfalskade.
+	local WHO = { SEEN = 2, DEC = 2, JOIN = 2, LEAVE = 2, PASS = 2, TAKE = 2, ACT = 2, ROS = 2, SYNC = 1 }
 
 	-- En inbjuden har fått lobbyn på skärmen, eller tackat nej.
 	local function Reply(id, guid, state, number)
@@ -550,7 +655,16 @@ function AB.Lobby(o)
 		HostDrop(guid)
 	end
 
-	function HANDLERS.END(id)
+	function HANDLERS.END(id, _, sender)
+		local room = L.game and L.game.id == id and L.game or L.invite and L.invite.id == id and L.invite
+		if room and Forged(room.host, sender) then return end -- bara värden får stänga
+		if L.game == room and room and not Hosting() and Live() then
+			-- Mitt i ett spel går det inte att stänga för de andra. Hen har lämnat, och någon tar över.
+			Fair.Left(id, room.host)
+			passed = "left"
+			Succeed()
+			return
+		end
 		ended[id] = true
 		if L.invite and L.invite.id == id then
 			L.invite = nil
@@ -574,10 +688,16 @@ function AB.Lobby(o)
 				if Hosting() then PostRoster() end
 				return
 			elseif Hosting() then
-				-- Någon har tagit över medan jag var borta. Hens läge gäller.
-				o.Reset(false)
-				latest, now.host = nil, host
+				-- Någon har tagit över medan jag var borta.
+				now.host = host
 				Post("SYNC", Me())
+			end
+			if phase ~= "p" and Live() then
+				-- Värden vill avbryta mitt i spelet. Det räknas som att lämna det.
+				Fair.Left(id, host)
+				passed = "left"
+				Succeed()
+				return
 			end
 		elseif Hosting() then
 			-- Partyledaren har startat ett nytt spel, och mitt är slut.
@@ -592,18 +712,35 @@ function AB.Lobby(o)
 		if not known and leader and UnitGUID(leader) ~= host then return end
 		if game and game.id ~= id then
 			-- Ett annat spel. Samma värd betyder att det gamla är borta, annars spelar jag klart först.
-			if game.host ~= host and not o.Over() then return end
+			if (game.host ~= host or Live()) and not o.Over() then return end
 			CloseGame()
 			game = nil
 		end
 		heard = GetTime()
 		if game then Settle() end
+		local run = game and Live()
 		local room = { term = term, id = id, host = host, ids = {}, wait = {}, playing = phase == "p", raw = strjoin(";", ...) }
 		for i, field in ipairs(o.fields) do room[field] = tonumber((select(5 + i, ...))) or 0 end
 		local mine, state, number = false, nil, 0
 		for guid in list:gmatch("[^,]+") do
 			room.ids[#room.ids + 1] = guid
 			mine = mine or guid == Me()
+		end
+		if run then
+			if mine then
+				run.expelled = nil
+			elseif GetTime() - (run.expelled or GetTime()) > 6 then
+				Fair.Lost(run) -- de andra spelar vidare utan mig, och jag har inte sett varför
+				return
+			else
+				run.expelled = run.expelled or GetTime()
+			end
+			-- Spelet är igång, och då ändras platser och insats bara genom skyddet.
+			mine, room.ids = true, { unpack(run.ids) }
+			for _, field in ipairs(o.fields) do room[field] = game[field] end
+		elseif room.stake then
+			local before = game or invite and invite.id == id and invite
+			if before and room.stake > before.stake then raised = GetTime() elseif not before then raised = nil end
 		end
 		for guid, letter, count in wait:gmatch("([^,:]+):(%l)(%d*)") do
 			room.wait[#room.wait + 1] = { guid, letter }
@@ -615,13 +752,18 @@ function AB.Lobby(o)
 				Post("LEAVE", id, Me())
 				return
 			end
-			if game and game.raw == room.raw then return end
+			if game and game.raw == room.raw then
+				if room.playing then L.Attach() end
+				return
+			end
 			if not game or not room.playing then
 				o.Reset(not game)
 				o.Message("")
 			end
 			if game and game.host ~= host and room.playing then Dropped(game.host) end
 			L.invite, L.game, was[id] = nil, room, true
+			if room.playing then L.Attach() end
+			if not L.game then return end
 		else
 			if game then CloseGame(state == "r" and not room.playing and "The host removed you from the game.") end
 			if room.playing or not (state == "i" or state == "c" or state == "u" or state == "n") then
@@ -659,15 +801,34 @@ function AB.Lobby(o)
 
 	function HANDLERS.ST(id, text)
 		if Hosting() or not text or not L.game or L.game.id ~= id or not L.game.playing then return end
-		heard = GetTime()
-		Keep(id, text)
-		o.Receive(text)
+		local run = Live()
+		if run then heard, run.seen = GetTime(), tonumber(text:match("^%d+")) end
+	end
+
+	-- Följer med i omgången. Går det inte (jag har laddat om och inget fanns sparat) får en bot min plats.
+	function L.Attach()
+		local game = L.game
+		if Fair.Attach(L) then return end
+		game.lonely = game.lonely or GetTime()
+		if GetTime() - game.lonely < 12 then
+			if not game.asking then
+				game.asking = true
+				C_Timer.After(13, function()
+					if L.game and L.game.id == game.id and L.game.playing and not Hosting() and not Run() then
+						Post("LEAVE", game.id, Me())
+						no[game.id] = num[game.id] or 0
+						CloseGame("Couldn't get back into the game. A bot takes your seat.")
+					end
+				end)
+			end
+		end
 	end
 
 	-- Värden har lämnat spelet men inte partyt.
 	function HANDLERS.PASS(id, guid)
 		if not L.game or L.game.id ~= id or L.game.host ~= guid or guid == Me() then return end
 		passed = "left"
+		Fair.Left(id, guid)
 		Succeed()
 	end
 
@@ -681,15 +842,13 @@ function AB.Lobby(o)
 		end
 		lost = GetTime() -- vänta in hen
 		if take and guid < Me() then take = nil end
-		if latest and latest.id == id and latest.n > (tonumber(n) or 0) then Post("HV", id, latest.text) end
-	end
-	function HANDLERS.HV(id, text)
-		if take and text and L.game and L.game.id == id then Keep(id, text) end
+		Fair.Help(id, tonumber(n) or 0)
 	end
 
-	function HANDLERS.ACT(id, guid, ...)
+	function HANDLERS.ACT(id, guid, n, act, arg)
 		AB.Seen(guid)
-		if Hosting() and L.game.id == id then o.Act(guid, ...) end
+		local run, seat = Live(), Seat(guid)
+		if Hosting() and run and L.game.id == id and seat and arg then Fair.Move(run, seat, act, arg, n) end
 	end
 
 	-- Någon har laddat om eller öppnat spelet. Är det värden har hen tappat det, och någon annan tar över.
@@ -861,13 +1020,22 @@ function AB.Lobby(o)
 	for _, event in ipairs({ "CHAT_MSG_ADDON", "PLAYER_ENTERING_WORLD", "GROUP_ROSTER_UPDATE", "PARTY_LEADER_CHANGED", "UNIT_CONNECTION" }) do
 		events:RegisterEvent(event)
 	end
-	events:SetScript("OnEvent", function(_, event, prefix, text)
+	events:SetScript("OnEvent", function(_, event, prefix, text, channel, sender)
 		if event == "CHAT_MSG_ADDON" then
 			if issecretvalue and (issecretvalue(prefix) or issecretvalue(text)) then return end
-			if prefix ~= o.prefix then return end
+			if prefix ~= o.prefix or not AB.Heard(channel) then return end
 			-- Egna meddelanden kommer tillbaka också. Värden har redan läget.
 			local kind, rest = text:match("^(%u+);(.+)$")
-			if HANDLERS[kind] then HANDLERS[kind](strsplit(";", rest)) end
+			if not HANDLERS[kind] then return end
+			local at = WHO[kind]
+			if at and Forged((select(at, strsplit(";", rest))) or "", sender) then return end
+			if kind == "END" then HANDLERS.END(rest, nil, sender) return end
+			if kind == "ACT" then
+				local id, guid, _, act, arg = strsplit(";", rest)
+				if arg then Fair.Said(id, guid, act, arg) end
+			end
+			if kind == "LEAVE" or kind == "PASS" then Fair.Left(strsplit(";", rest)) end
+			HANDLERS[kind](strsplit(";", rest))
 		elseif event == "PLAYER_ENTERING_WORLD" then
 			heard = GetTime() -- under laddningen hörs ingen
 			C_Timer.After(4, L.Sync)

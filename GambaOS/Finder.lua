@@ -20,7 +20,7 @@ local LISTED = 3600 -- så länge står en annons kvar
 local SEATS = 5
 
 -- namn, ikon
-F.GAMES = { { "Greedy Goblin", "gicon" }, { "Candy Slots", "cicon" }, { "Death Roll", "dicon" }, { "Gate of Scholomance", "sicon" }, { "Roulette", "ricon" }, { "Blackjack", "jicon" } }
+F.GAMES = { { "Greedy Goblin", "gicon" }, { "Candy Slots", "cicon" }, { "Death Roll", "dicon" }, { "Gate of Scholomance", "sicon" }, { "Wailing Caverns", "vicon" }, { "Roulette", "ricon" }, { "Blackjack", "jicon" } }
 F.MAX_NOTE = 80
 F.notice = nil -- text till spelaren, till exempel om något gick fel
 

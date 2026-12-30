@@ -13,9 +13,9 @@ local hooks = { app = "Candy Slots", icon = "cicon", prefix = "ABCandy6", -- 6: 
 	bots = { "Lolly", "Gummi", "Toffee", "Fudge" }, seats = C.MAX_SEATS, fields = { "stake", "bank" } }
 local lobby = AB.Lobby(hooks) -- lobby.game är spelet jag är med i
 local view -- senaste läget, avkodat
-local engine, purse -- reglerna och allas credits, bara hos värden
+local purse = {} -- allas credits, följer med till nästa omgång
 local message, timer, acted = "", 0, nil
-local Refresh, Commit
+local Refresh
 
 local win, scene, machine, bar, ribbon, note, clock, introBox, intro, musicButton, soundButton, help, helpButton, setup, potTag
 local won = 0 -- poäng hittills i snurret som visas
@@ -131,6 +131,7 @@ local function Receive(text)
 	local old = view
 	if old and new.n <= old.n then return end
 	view, acted, started = new, nil, true
+	for i, id in ipairs(lobby.game.ids) do purse[id] = new.seats[i].credits end
 	view.at = GetTime()
 	AB.Debts.Round(hooks.app, lobby.game, new, old, new.ev == "s")
 	local visible = win ~= nil and win:IsVisible()
@@ -174,58 +175,47 @@ end
 ---------------------------------------------------------------------------
 -- Värden
 ---------------------------------------------------------------------------
-local function Later(seconds, func)
+-- Bottar, och spelare som inte hinner, får sitt drag gjort. e: läget, after: direkt efter ett drag.
+function hooks.Plan(e, after)
 	timer = timer + 1
-	local mine = timer
-	C_Timer.After(seconds, function()
-		if mine == timer and engine then func() end
+	if e.phase == "d" then return end
+	local wait = not after and math.max(0, view.at - GetTime()) -- efter det som visas just nu
+		or e.ev == "p" and Art.Duration(e.last) or 0.8
+	local mine, seat = timer, e.phase == "t" and e.turn or e.bank
+	local id = lobby.game.ids[seat] -- nil: ingen bank, och potten betalas ut av sig själv
+	local slack = not id and SPLIT or IsBot(id) and SPLIT + math.random() or e.phase == "t" and TURN or PAY
+	C_Timer.After(wait + slack, function()
+		if mine == timer then lobby.Auto(seat) end
 	end)
-end
-
-local function HostMove(id, n)
-	if not engine or n ~= engine.n then return end
-	local i = Seat(id)
-	if C.Spin(engine, i) or C.Pay(engine, i) then Commit() end
-end
-
--- Bottar, och spelare som inte hinner, får sitt drag gjort av värden.
-local function Schedule(wait)
-	if engine.phase == "d" then
-		timer = timer + 1
-		return
-	end
-	if engine.phase == "b" and engine.bank == 0 then
-		-- Ingen bank: potten betalas ut av sig själv.
-		Later(wait + SPLIT, function()
-			if C.Pay(engine, 0) then Commit() end
-		end)
-		return
-	end
-	local id = lobby.game.ids[engine.phase == "t" and engine.turn or engine.bank]
-	local slack = IsBot(id) and SPLIT + math.random() or engine.phase == "t" and TURN or PAY
-	Later(wait + slack, function() HostMove(id, engine.n) end)
-end
-
-function Commit()
-	engine.n = engine.n + 1
-	for i, id in ipairs(lobby.game.ids) do purse[id] = engine.seats[i].credits end
-	local text = C.Encode(engine)
-	Post("ST", lobby.game.id, text)
-	Receive(text)
-	Schedule(engine.ev == "p" and Art.Duration(engine.last) or 0.8)
 end
 
 local function StartGame()
 	if #lobby.game.ids < C.Need(lobby.game.bank) then return end
 	setup.input:ClearFocus()
-	local n, credits = engine and engine.n or 0, {}
+	local credits = {}
 	for i, id in ipairs(lobby.game.ids) do credits[i] = purse[id] or 0 end
-	lobby.game.playing, view = true, nil
-	engine = C.New(credits, lobby.game.bank, lobby.game.stake, math.random)
-	engine.n = n
-	PostRoster()
-	Commit()
+	lobby.Begin(credits)
 end
+
+---------------------------------------------------------------------------
+-- Reglerna, som alla räknar ut själva (se Fair.lua)
+---------------------------------------------------------------------------
+-- p: insatsen, banken och vad var och en vunnit hittills
+function hooks.Fresh(p, count, random)
+	local credits = {}
+	for i = 1, count do credits[i] = p[2 + i] or 0 end
+	return C.New(credits, p[2], p[1], random)
+end
+-- P: snurra, B: banken betalar potten
+function hooks.Step(e, seat, act)
+	if act == "A" then return C.Spin(e, seat) or C.Pay(e, seat) end
+	return act == "P" and C.Spin(e, seat) or act == "B" and seat > 0 and C.Pay(e, seat)
+end
+function hooks.Duty(e, seat)
+	if e.phase == "t" and e.turn == seat then return "t" .. #e.seats[seat].spins, TURN end
+	if e.phase == "b" and e.bank == seat then return "b", PAY end
+end
+hooks.Encode, hooks.Save, hooks.Load = C.Encode, C.Encode, C.Decode
 
 local function NewGame()
 	purse = {}
@@ -241,8 +231,6 @@ function hooks.Open() if not hooks.Visible() then AB.ToggleCandy() end end
 function hooks.Message(text) message = text end
 function hooks.Over() return view ~= nil and view.phase == "d" end
 function hooks.Invited(who, room) return who .. " wants to play Candy Slots!" .. AB.BuyIn(room) end
-function hooks.State() return engine and C.Encode(engine) end
-function hooks.Act(id, n) HostMove(id, tonumber(n)) end
 hooks.Receive = Receive
 function hooks.Start()
 	purse = {}
@@ -252,28 +240,14 @@ end
 function hooks.Reset(closed)
 	view, timer = nil, timer + 1
 	if not closed then return end
-	engine, started = nil, false
+	purse, started = {}, false
 	if Spinning() then machine.Finish() end
 	StopSpin()
 end
 
--- Den förra värden försvann, och jag kör reglerna vidare från samma läge.
-function hooks.Resume(text)
-	local e = C.Decode(text)
-	if not e or #e.seats ~= #lobby.game.ids then return false end
-	if not view or view.n < e.n then Receive(text) end
-	engine, acted, e.random = e, nil, math.random
-	purse = {}
-	for i, id in ipairs(lobby.game.ids) do purse[id] = e.seats[i].credits end
-	Schedule(math.max(0, view.at - GetTime())) -- efter det som visas just nu
-	return true
-end
-
-function hooks.Drop(seat, bot)
-	if bot then
-		purse[bot] = engine.seats[seat].credits
-		Schedule(math.max(0, view.at - GetTime())) -- efter pågående snurr
-	elseif lobby.game.bank == seat then
+-- Någon lämnade lobbyn, och platserna efter flyttar ner ett steg.
+function hooks.Drop(seat)
+	if lobby.game.bank == seat then
 		lobby.game.bank = 0
 	elseif lobby.game.bank > seat then
 		lobby.game.bank = lobby.game.bank - 1
@@ -285,13 +259,9 @@ end
 ---------------------------------------------------------------------------
 local function Move()
 	if not MyMove() then return end
-	if Hosting() then
-		HostMove(Me(), view.n)
-		return
-	end
 	local n = view.n
 	acted = n
-	Post("ACT", lobby.game.id, Me(), n)
+	lobby.Play(view.phase == "b" and "B" or "P", nil, nil, lobby.Now())
 	-- Kom det inget svar? Låt spelaren försöka igen.
 	C_Timer.After(4, function()
 		if acted == n then

@@ -1,7 +1,7 @@
 ## Interface: 11509, 11600, 11601, 16001
 ## Title: |cffffd100Gamba|r|cffffffffOS|r
 ## Notes: A phone and laptop with party games. Type /gamba
-## Version: 1.9.0
+## Version: 1.11.0
 ## SavedVariables: GambaOSDB
 ## IconTexture: Interface\AddOns\GambaOS\Textures\icon.tga
 ## AddonCompartmentFunc: GambaOS_OnCompartmentClick
@@ -10,6 +10,7 @@ Core.lua
 Comm.lua
 Window.lua
 Party.lua
+Fair.lua
 Lobby.lua
 Chat.lua
 GoblinRules.lua
@@ -25,6 +26,9 @@ Death.lua
 GateRules.lua
 GateArt.lua
 Gate.lua
+CaveRules.lua
+CaveArt.lua
+Cave.lua
 RouletteRules.lua
 RouletteArt.lua
 Roulette.lua

@@ -55,17 +55,43 @@ function C.Calm(bank, min, max, players)
 end
 function C.Cap(e) return C.CapFor(C.Bank(e) / 2, e.max, Active(e)) end
 
--- Ett kort ur sex lekar utom de som redan ligger på bordet. Leken är nyblandad varje hand.
-local function Draw(e)
-	local used = {}
-	local function Use(cards) for _, card in ipairs(cards) do used[card] = (used[card] or 0) + 1 end end
+-- Husets dolda kort finns inte på riktigt förrän det vänds, för då skulle någon kunna räkna ut det.
+-- Alla kort dras ändå med exakt de odds de hade haft om det legat där från början:
+-- har huset tittat och inte har blackjack är det dolda kortet lika troligt vilket som helst av de som inte ger
+-- blackjack, och varje annat kort dras ur det som blir över.
+-- Svarar med hur många som är kvar av varje kort.
+local function Left(e)
+	local left = {}
+	for card = 0, 51 do left[card] = C.DECKS end
+	local function Use(cards)
+		for _, card in ipairs(cards) do if card >= 0 then left[card] = left[card] - 1 end end
+	end
 	Use(e.dealer)
 	for i = 2, #e.seats do for _, hand in ipairs(e.seats[i].hands) do Use(hand.cards) end end
-	while true do
-		local at = e.random(0, C.DECKS * 52 - 1)
-		local card = at % 52
-		if math.floor(at / 52) >= (used[card] or 0) then return card end
+	return left
+end
+-- Ger kortet huset blackjack tillsammans med det som syns?
+local function Blocks(e, card) return e.dealer[1] ~= nil and Natural({ e.dealer[1], card }) end
+-- Ett kort på måfå, där weight(card) säger hur troligt ett sådant kort är.
+local function Pick(e, left, weight)
+	local sum = 0
+	for card = 0, 51 do sum = sum + left[card] * weight(card) end
+	local roll = e.random(sum)
+	for card = 0, 51 do
+		roll = roll - left[card] * weight(card)
+		if roll <= 0 then return card end
 	end
+end
+function C.Draw(e)
+	local left = Left(e)
+	if not e.hidden then return Pick(e, left, function() return 1 end) end
+	local free = 0 -- de kort som kan vara det dolda
+	for card = 0, 51 do if not Blocks(e, card) then free = free + left[card] end end
+	return Pick(e, left, function(card) return Blocks(e, card) and free or free - 1 end)
+end
+-- Det dolda kortet, när det vänds.
+function C.Hole(e, natural)
+	return Pick(e, Left(e), function(card) return Blocks(e, card) == natural and 1 or 0 end)
 end
 
 ---------------------------------------------------------------------------
@@ -115,7 +141,7 @@ local function House(e)
 			end
 		end
 	end
-	e.hidden = nil
+	e.dealer[2], e.hidden = C.Hole(e, false), nil
 	Settle(e)
 end
 
@@ -136,7 +162,12 @@ end
 
 -- Huset tittar efter blackjack innan någon spelar.
 local function Peek(e)
-	if Natural(e.dealer) then
+	local left, all, good = Left(e), 0, 0
+	for card = 0, 51 do
+		all = all + left[card]
+		if Blocks(e, card) then good = good + left[card] end
+	end
+	if good > 0 and e.random(all) <= good then
 		e.phase, e.turn, e.hand, e.act = "r", 1, 1, "B"
 	else
 		Advance(e)
@@ -219,10 +250,10 @@ function C.Go(e)
 				local seat = e.seats[i]
 				if (seat.bet or 0) > 0 then
 					seat.hands[1] = seat.hands[1] or { cards = {}, times = 1 }
-					table.insert(seat.hands[1].cards, Draw(e))
+					table.insert(seat.hands[1].cards, C.Draw(e))
 				end
 			end
-			table.insert(e.dealer, Draw(e))
+			e.dealer[#e.dealer + 1] = #e.dealer == 0 and C.Draw(e) or -1
 		end
 		e.hidden, e.ev = true, "d"
 		if C.Rank(e.dealer[1]) == 0 then e.phase = "i" else Peek(e) end
@@ -236,18 +267,18 @@ function C.Go(e)
 		elseif act == "P" then
 			local second = { cards = { table.remove(hand.cards) }, times = 1 }
 			seat.hands[2] = second
-			table.insert(hand.cards, Draw(e))
-			table.insert(second.cards, Draw(e))
+			table.insert(hand.cards, C.Draw(e))
+			table.insert(second.cards, C.Draw(e))
 			if C.Rank(hand.cards[1]) == 0 then hand.done, second.done = true, true end -- äss får ett kort var
 		else
-			table.insert(hand.cards, Draw(e))
+			table.insert(hand.cards, C.Draw(e))
 			if act == "D" then hand.times, hand.done = 2, true end
 		end
 		Advance(e)
 		return true
 	elseif e.phase == "r" then
 		if e.hidden then
-			e.hidden = nil
+			e.dealer[2], e.hidden = C.Hole(e, e.act == "B"), nil
 			e.ev = "f"
 			-- Mot bara blackjack behöver huset inga fler kort.
 			local needs = false
@@ -258,13 +289,29 @@ function C.Go(e)
 			end
 			if e.act == "B" or not needs or DealerDone(e) then Settle(e) else e.act = "K" end
 		else
-			table.insert(e.dealer, Draw(e))
+			table.insert(e.dealer, C.Draw(e))
 			e.ev = "k"
 			if DealerDone(e) then Settle(e) end
 		end
 		return true
 	end
 	return false
+end
+
+-- Tiden är ute, eller en bot ska spela. Plats 0: det som väntar just nu går vidare.
+function C.Auto(e, i, bot)
+	if e.phase == "b" then
+		if i == 0 then return C.CallBets(e) end
+		return bot and C.Bet(e, i, e.count, C.BotBet(e))
+	elseif e.phase == "i" then
+		if i == 0 then return C.CallInsurance(e) end
+		return bot and C.Insure(e, i, e.count, false)
+	elseif e.phase == "t" then
+		return i == e.turn and C.Act(e, i, bot and C.Best(e, i) or "S")
+	elseif e.phase == "e" then
+		return i == 0 and C.Next(e)
+	end
+	return i == 0 and C.Go(e)
 end
 
 -- Resultatet har visats: ny hand, eller så stänger bordet.
@@ -386,15 +433,4 @@ function C.Decode(text)
 	if (phase == "t" or phase == "h") and not seat.hands[e.hand] or phase == "h" and not e.act then return nil end
 	if (phase == "t" or phase == "h" or phase == "i" or phase == "r") and #e.dealer < 2 then return nil end
 	return e
-end
-
--- En ny värd tar över. Det dolda kortet visste bara den förra, så ett nytt dras ur resten av leken.
--- Har huset redan tittat efter blackjack får det nya kortet inte säga emot det alla vet.
-function C.Resume(e, random)
-	e.random = random
-	if not e.hidden then return end
-	repeat
-		e.dealer[2] = nil
-		e.dealer[2] = Draw(e)
-	until e.phase == "i" or Natural(e.dealer) == (e.act == "B")
 end

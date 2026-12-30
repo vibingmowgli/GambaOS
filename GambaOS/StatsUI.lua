@@ -7,7 +7,7 @@ local tab, filter, offset = "mine", "week", 0
 local clock = 1 -- 0-1: staplarna växer fram när sidan visas
 
 local GAMES = {
-	{ "Greedy Goblin", "gicon" }, { "Candy Slots", "cicon" }, { "Death Roll", "dicon" }, { "Gate of Scholomance", "sicon" }, { "Roulette", "ricon" }, { "Blackjack", "jicon" },
+	{ "Greedy Goblin", "gicon" }, { "Candy Slots", "cicon" }, { "Death Roll", "dicon" }, { "Gate of Scholomance", "sicon" }, { "Wailing Caverns", "vicon" }, { "Roulette", "ricon" }, { "Blackjack", "jicon" },
 }
 local ART = 398 / 512 -- så mycket av huvudbilden som är ritad
 local GOLD, GREEN, RED, DIM = { 1, 0.8, 0.34 }, { 0.52, 0.95, 0.3 }, { 1, 0.4, 0.38 }, { 0.72, 0.68, 0.84 }
@@ -213,7 +213,7 @@ local function BuildMine()
 		row.name:SetPoint("TOPLEFT", 48, -1)
 		row.back = row:CreateTexture(nil, "ARTWORK", nil, 1)
 		row.back:SetColorTexture(0.05, 0.03, 0.1, 0.9)
-		row.back:SetPoint("BOTTOMLEFT", 48, 4)
+		row.back:SetPoint("BOTTOMLEFT", 48, 2)
 		row.bar = row:CreateTexture(nil, "ARTWORK", nil, 2)
 		row.bar:SetColorTexture(0.62, 0.32, 0.95)
 		row.bar:SetPoint("LEFT", row.back)
@@ -247,12 +247,12 @@ local function BuildMine()
 		AB.Move(f.byGame, "TOP", 0, -y)
 		y = y + 23
 		for _, row in ipairs(f.games) do
-			row:SetSize(inner, 29)
-			row.edge:SetSize(26, 26)
+			row:SetSize(inner, 25)
+			row.edge:SetSize(23, 23)
 			row.barW = inner - 118
 			row.back:SetSize(row.barW, 6)
 			AB.Move(row, "TOP", 0, -y)
-			y = y + 30
+			y = y + 25.5
 		end
 		y = y + 5
 		f.last:SetSize(inner, 20)

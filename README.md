@@ -10,7 +10,7 @@
   &nbsp;·&nbsp; <a href="CHANGELOG.md">What's new</a>
 </p>
 
-![Booty Bay Blackjack](docs/blackjack.jpg)
+![Wailing Caverns](docs/caverns.jpg)
 
 Open it with `/gamba`, invite your party with a click, and play together while you wait for the next pull. Play just for fun, or set a buy-in and play for in-game gold.
 
@@ -27,6 +27,7 @@ All games are for 2 to 5 players, and bots can fill the empty seats.
 | **Booty Bay Blackjack** | One player is the house, with their own bank and their own bet limits. The others hit, stand, double and split against them. |
 | **Scholomance Roulette** | A European wheel with one zero. Everyone gets 100 new chips each spin and bets in secret. Best score after five spins takes the pot. |
 | **Gate of Scholomance** | A five-reel slot with wild symbols, portals and a bonus round where you choose which doors to open. |
+| **Wailing Caverns** | A six-reel slot with up to 4,096 ways to win. Eggs hatch into wilds and raise the multiplier, and three banners give free spins. |
 | **Death Roll** | Roll from 1 to the last number. Roll a 1 and you're out. The last one standing takes the pot. |
 | **Candy Slots** | Matching candy bursts, new candy falls in, and chains keep scoring. |
 | **Greedy Goblin** | A push-your-luck party game with an angry goblin. |
@@ -35,6 +36,8 @@ All games are for 2 to 5 players, and bots can fill the empty seats.
 |---|---|
 | ![Scholomance Roulette](docs/roulette.jpg) | ![Gate of Scholomance](docs/gate.jpg) |
 | ![Death Roll](docs/deathroll.jpg) | ![Candy Slots](docs/candy.jpg) |
+
+![Booty Bay Blackjack](docs/blackjack.jpg)
 
 ## Tournaments
 
@@ -48,6 +51,7 @@ Blackjack is not part of tournaments, since the house has an edge there.
 
 ## Fair odds
 
+- **Nobody rolls alone.** The random numbers are made by all players together, and every player's addon checks each move. If the host changes something, the game stops and nobody owes anything.
 - In every game with a pot, all players pay the same buy-in and have the same odds.
 - Blackjack is different, just like in a casino: the house has a small edge of about 0.65% against perfect play. Six decks are shuffled before every hand, and blackjack pays 3:2.
 - The rules are shown inside each game, and you can read them in the code: every game keeps its rules in its own `*Rules.lua` file.

@@ -41,19 +41,17 @@ function R.Points(seat)
 	return sum
 end
 
-local function Shuffle(s, cards)
-	for i = #cards, 2, -1 do
-		local j = s.random(i)
-		cards[i], cards[j] = cards[j], cards[i]
-	end
+-- Korten i fast ordning: 1-c och sedan specialkorten. Ett kort dras på måfå ur det som är kvar, först när det
+-- behövs. Då finns ingen färdig hög som någon skulle kunna tjuvkika i.
+local ORDER = "123456789abcPDLSVZ"
+local function Sort(cards)
+	table.sort(cards, function(a, b) return ORDER:find(a, 1, true) < ORDER:find(b, 1, true) end)
 	return cards
 end
 
 local function Draw(s)
-	if #s.deck == 0 then
-		s.deck, s.discard = Shuffle(s, s.discard), {}
-	end
-	return table.remove(s.deck)
+	if #s.deck == 0 then s.deck, s.discard = Sort(s.discard), {} end
+	return table.remove(s.deck, s.random(#s.deck))
 end
 
 local function Discard(s, code) s.discard[#s.discard + 1] = code end
@@ -73,27 +71,9 @@ function R.New(count, target, random)
 	for _, code in ipairs({ "P", "D", "L", "S", "V", "Z" }) do
 		for _ = 1, R.SPECIALS[code] do s.deck[#s.deck + 1] = code end
 	end
-	Shuffle(s, s.deck)
+	s.first = random(count) -- det är en liten nackdel att börja, så det lottas
 	R.StartRound(s)
 	return s
-end
-
--- En ny värd vet inte hur leken låg. Allt som inte syns på bordet blandas om, lika för alla.
-function R.Resume(s, target)
-	s.target, s.deck, s.discard = target, {}, {}
-	local out = {}
-	local function Take(code, n) out[code] = (out[code] or 0) + n end
-	for _, seat in ipairs(s.seats) do
-		for code in seat.items:gmatch(".") do Take(code, 1) end
-		Take("P", seat.plus)
-		Take("D", seat.double)
-		Take("L", seat.charm)
-	end
-	if s.pending ~= "" then Take(s.pending, 1) end
-	local function Add(code, n) for _ = 1, n - (out[code] or 0) do s.deck[#s.deck + 1] = code end end
-	for v = 1, #R.ITEMS do Add(("%x"):format(v), v) end
-	for _, code in ipairs({ "P", "D", "L", "S", "V", "Z" }) do Add(code, R.SPECIALS[code]) end
-	Shuffle(s, s.deck)
 end
 
 function R.StartRound(s)
@@ -105,7 +85,7 @@ function R.StartRound(s)
 		seat.status, seat.items, seat.plus, seat.double, seat.charm = "a", "", 0, 0, 0
 	end
 	s.round = s.round + 1
-	s.turn = (s.round - 1) % #s.seats + 1 -- alla får börja lika ofta
+	s.turn = (s.round + s.first - 2) % #s.seats + 1 -- alla får börja lika ofta
 	s.phase, s.pending, s.ev = "t", "", { "r" }
 end
 
@@ -294,7 +274,7 @@ function R.BotGrabs(s, i)
 end
 
 function R.BotTarget(s, i)
-	local best, bestScore
+	local best, bestScore = {}, nil
 	for _, t in ipairs(R.Targets(s, i, s.pending)) do
 		local score
 		if s.pending == "S" then
@@ -304,9 +284,30 @@ function R.BotTarget(s, i)
 		else
 			score = -R.Points(s.seats[t]) -- frys den som har minst att säkra
 		end
-		if not best or score > bestScore then best, bestScore = t, score end
+		if not bestScore or score > bestScore then best, bestScore = {}, score end
+		if score == bestScore then best[#best + 1] = t end
 	end
-	return best
+	return best[s.random(#best)] -- lika bra: lotta, så att ingen plats råkar ut för det oftare
+end
+
+-- Draget för en bot, eller för den som inte hinner välja.
+function R.Auto(s, i, bot)
+	if s.turn ~= i then return false end
+	if s.phase == "p" then return R.Pick(s, i, R.BotTarget(s, i)) end
+	if bot and R.BotGrabs(s, i) or not R.CanBank(s.seats[i]) then return R.Grab(s, i) end
+	return R.Bank(s, i)
+end
+
+-- Allt som behövs för att spela vidare, även det som inte syns på bordet.
+function R.Save(s) return table.concat({ R.Encode(s), s.target, s.first, table.concat(s.deck), table.concat(s.discard) }, "|") end
+function R.Load(text)
+	local view, target, first, deck, discard = text:match("^([^|]*)|(%d+)|(%d+)|(%w*)|(%w*)$")
+	local s = view and R.Decode(view)
+	if not s then return nil end
+	s.target, s.first, s.deck, s.discard = tonumber(target), tonumber(first), {}, {}
+	for code in deck:gmatch(".") do s.deck[#s.deck + 1] = code end
+	for code in discard:gmatch(".") do s.discard[#s.discard + 1] = code end
+	return s
 end
 
 -- Läget som text, kort nog för ett addon-meddelande (max 255 tecken).

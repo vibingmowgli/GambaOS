@@ -12,11 +12,10 @@ local hooks = { app = "Gate of Scholomance", icon = "sicon", prefix = "ABGate2",
 	bots = { "Rattlegore", "Kirtonos", "Jandice", "Vectus" }, seats = C.MAX_SEATS, fields = { "stake" } }
 local lobby = AB.Lobby(hooks) -- lobby.game är spelet jag är med i
 local view -- senaste läget, avkodat
-local engine -- reglerna, bara hos värden
 local message, timer, acted = "", 0, nil
 local started = false -- sant från Start tills spelet stängs
 local won = 0 -- poäng hittills i snurret som visas
-local Refresh, Commit
+local Refresh
 
 local win, scene, machine, bar, ribbon, note, clock, side, head, pot, setup, intro, help, helpButton, musicButton, soundButton
 local rows = {}
@@ -147,48 +146,44 @@ end
 ---------------------------------------------------------------------------
 -- Värden
 ---------------------------------------------------------------------------
--- door: dörren vid bonusen, annars nil.
-local function HostMove(id, n, door)
-	if not engine or n ~= engine.n then return end
-	local i = Seat(id)
-	if engine.phase == "g" then
-		if door and C.Pick(engine, i, door) then Commit() end
-	elseif C.Spin(engine, i) then
-		Commit()
-	end
-end
-
--- Bottar, och spelare som inte hinner, får sitt drag gjort av värden.
-local function Schedule(wait)
+-- Bottar, och spelare som inte hinner, får sitt drag gjort. e: läget, after: direkt efter ett drag.
+function hooks.Plan(e, after)
 	timer = timer + 1
-	if engine.phase == "d" then return end
-	local mine, id = timer, lobby.game.ids[engine.turn]
-	C_Timer.After(wait + (IsBot(id) and 0.9 + math.random() or engine.phase == "g" and CHOOSE or TURN), function()
-		if mine == timer and engine then HostMove(id, engine.n, engine.phase == "g" and C.AnyDoor(engine) or nil) end
+	if e.phase == "d" then return end
+	local wait = not after and math.max(0, view.at - GetTime()) -- efter det som visas just nu
+		or (e.ev == "s" or not e.last) and 1.6 or Art.Duration(e.last, e.ev == "k")
+	local mine, seat = timer, e.turn
+	C_Timer.After(wait + (IsBot(lobby.game.ids[seat]) and 0.9 + math.random() or e.phase == "g" and CHOOSE or TURN), function()
+		if mine == timer then lobby.Auto(seat) end
 	end)
-end
-
-function Commit()
-	engine.n = engine.n + 1
-	local text = C.Encode(engine)
-	Post("ST", lobby.game.id, text)
-	Receive(text)
-	Schedule(engine.ev == "s" and 1.6 or Art.Duration(engine.last, engine.ev == "k"))
 end
 
 local function StartGame()
 	if #lobby.game.ids < 2 then return end
 	setup.input:ClearFocus()
-	local n = engine and engine.n or 0
-	lobby.game.playing, view = true, nil
-	engine = C.New(#lobby.game.ids, lobby.game.stake, math.random)
-	engine.n = n
-	PostRoster()
-	Commit()
+	lobby.Begin()
 end
 
+---------------------------------------------------------------------------
+-- Reglerna, som alla räknar ut själva (se Fair.lua)
+---------------------------------------------------------------------------
+function hooks.Fresh(p, count, random) return C.New(count, p[1], random) end
+-- P: snurra, K: öppna en dörr
+function hooks.Step(e, seat, act, arg)
+	if e.turn ~= seat then return false end
+	if act == "A" then
+		if e.phase == "g" then return C.Pick(e, seat, C.AnyDoor(e)) end
+		return C.Spin(e, seat)
+	end
+	return act == "P" and C.Spin(e, seat) or act == "K" and C.Pick(e, seat, tonumber(arg))
+end
+function hooks.Duty(e, seat)
+	if e.phase == "d" or e.turn ~= seat then return end
+	return e.phase .. e.limit .. #e.seats[seat].spins .. (e.last and #e.last.picks or 0), e.phase == "g" and CHOOSE or TURN
+end
+hooks.Encode, hooks.Save, hooks.Load = C.Encode, C.Encode, C.Decode
+
 local function NewGame()
-	engine = nil
 	lobby.New({ stake = AB.db.gateBuyIn or 100 })
 end
 
@@ -201,8 +196,6 @@ function hooks.Open() if not hooks.Visible() then AB.ToggleGate() end end
 function hooks.Message(text) message = text end
 function hooks.Over() return view ~= nil and view.phase == "d" end
 function hooks.Invited(who, room) return who .. " dares you to enter Scholomance!" .. AB.BuyIn(room) end
-function hooks.State() return engine and C.Encode(engine) end
-function hooks.Act(id, n, door) HostMove(id, tonumber(n), tonumber(door)) end
 hooks.Receive = Receive
 hooks.Start = StartGame
 
@@ -210,34 +203,18 @@ function hooks.Reset(closed)
 	view, timer = nil, timer + 1
 	if machine then machine.Clear() end
 	if not closed then return end
-	engine, started = nil, false
+	started = false
 end
 
--- Den förra värden försvann, och jag kör reglerna vidare från samma läge.
-function hooks.Resume(text)
-	local e = C.Decode(text)
-	if not e or #e.seats ~= #lobby.game.ids then return false end
-	if not view or view.n < e.n then Receive(text) end
-	engine, acted, e.random = e, nil, math.random
-	Schedule(math.max(0, view.at - GetTime())) -- efter det som visas just nu
-	return true
-end
-
-function hooks.Drop(_, bot)
-	if bot then Schedule(math.max(0, view.at - GetTime())) end -- efter pågående snurr
-end
+function hooks.Drop() end
 
 ---------------------------------------------------------------------------
 -- Spelarens val
 ---------------------------------------------------------------------------
 local function Act(door)
-	if Hosting() then
-		HostMove(Me(), view.n, door)
-		return
-	end
 	local n = view.n
 	acted = n
-	Post("ACT", lobby.game.id, Me(), n, door or 0)
+	lobby.Play(door and "K" or "P", door, nil, lobby.Now())
 	-- Kom det inget svar? Låt spelaren försöka igen.
 	C_Timer.After(4, function()
 		if acted == n then

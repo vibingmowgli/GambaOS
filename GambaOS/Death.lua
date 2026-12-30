@@ -12,10 +12,9 @@ local hooks = { app = "Death Roll", icon = "dicon", prefix = "ABDeath2",
 	bots = { "Grukk", "Mogra", "Zugg", "Drakka" }, seats = D.MAX_SEATS, fields = { "stake", "start" } }
 local lobby = AB.Lobby(hooks) -- lobby.game är spelet jag är med i
 local view -- senaste läget, avkodat
-local engine -- reglerna, bara hos värden
 local message, timer, acted = "", 0, nil
 local started = false -- sant från Start tills spelet stängs
-local Refresh, Commit
+local Refresh
 
 local win, scene, wheel, bar, ribbon, note, clock, introBox, intro, setup, history, trail, musicButton, soundButton
 local rows = {}
@@ -134,41 +133,33 @@ end
 ---------------------------------------------------------------------------
 -- Värden
 ---------------------------------------------------------------------------
-local function HostMove(id, n)
-	if engine and n == engine.n and D.Roll(engine, Seat(id)) then Commit() end
-end
-
--- Bottar, och spelare som inte hinner, får sitt slag gjort av värden.
-local function Schedule(wait)
+-- Bottar, och spelare som inte hinner, får sitt slag gjort. e: läget, after: direkt efter ett drag.
+function hooks.Plan(e, after)
 	timer = timer + 1
-	if engine.phase == "d" then return end
-	local mine, id = timer, lobby.game.ids[engine.turn]
-	C_Timer.After(wait + (IsBot(id) and 0.9 + math.random() or TURN), function()
-		if mine == timer and engine then HostMove(id, engine.n) end
+	if e.phase == "d" then return end
+	local wait = not after and math.max(0, view.at - GetTime()) -- efter det som visas just nu
+		or e.ev == "r" and Art.Duration(e.history[1], e.start) or 1.6
+	local mine, seat = timer, e.turn
+	C_Timer.After(wait + (IsBot(lobby.game.ids[seat]) and 0.9 + math.random() or TURN), function()
+		if mine == timer then lobby.Auto(seat) end
 	end)
-end
-
-function Commit()
-	engine.n = engine.n + 1
-	local text = D.Encode(engine)
-	Post("ST", lobby.game.id, text)
-	Receive(text)
-	Schedule(engine.ev == "r" and Art.Duration(engine.history[1], engine.start) or 1.6)
 end
 
 local function StartGame()
 	if #lobby.game.ids < 2 then return end
 	setup.input:ClearFocus()
-	local n = engine and engine.n or 0
-	lobby.game.playing, view = true, nil
-	engine = D.New(#lobby.game.ids, lobby.game.start, lobby.game.stake, math.random)
-	engine.n = n
-	PostRoster()
-	Commit()
+	lobby.Begin()
 end
 
+---------------------------------------------------------------------------
+-- Reglerna, som alla räknar ut själva (se Fair.lua)
+---------------------------------------------------------------------------
+function hooks.Fresh(p, count, random) return D.New(count, p[2], p[1], random) end
+function hooks.Step(e, seat, act) return (act == "R" or act == "A") and D.Roll(e, seat) end
+function hooks.Duty(e, seat) if e.phase == "t" and e.turn == seat then return "t" .. #e.history .. e.max .. e.round, TURN end end
+hooks.Encode, hooks.Save, hooks.Load = D.Encode, D.Encode, D.Decode
+
 local function NewGame()
-	engine = nil
 	lobby.New({ stake = AB.db.deathBuyIn or 100, start = AB.db.deathStart or 1000 })
 end
 
@@ -181,8 +172,6 @@ function hooks.Open() if not hooks.Visible() then AB.ToggleDeath() end end
 function hooks.Message(text) message = text end
 function hooks.Over() return view ~= nil and view.phase == "d" end
 function hooks.Invited(who, room) return who .. " dares you to a Death Roll!" .. AB.BuyIn(room) end
-function hooks.State() return engine and D.Encode(engine) end
-function hooks.Act(id, n) HostMove(id, tonumber(n)) end
 hooks.Receive = Receive
 hooks.Start = StartGame
 
@@ -191,35 +180,19 @@ function hooks.Reset(closed)
 	if Rolling() then wheel.Finish() end
 	if scene then scene.Calm() end
 	if not closed then return end
-	engine, started = nil, false
+	started = false
 end
 
--- Den förra värden försvann, och jag kör reglerna vidare från samma läge.
-function hooks.Resume(text)
-	local e = D.Decode(text)
-	if not e or #e.seats ~= #lobby.game.ids then return false end
-	if not view or view.n < e.n then Receive(text) end
-	engine, acted, e.random = e, nil, math.random
-	Schedule(math.max(0, view.at - GetTime())) -- efter det som visas just nu
-	return true
-end
-
-function hooks.Drop(_, bot)
-	if bot then Schedule(math.max(0, view.at - GetTime())) end -- efter pågående slag
-end
+function hooks.Drop() end
 
 ---------------------------------------------------------------------------
 -- Spelarens val
 ---------------------------------------------------------------------------
 local function Move()
 	if not MyMove() then return end
-	if Hosting() then
-		HostMove(Me(), view.n)
-		return
-	end
 	local n = view.n
 	acted = n
-	Post("ACT", lobby.game.id, Me(), n)
+	lobby.Play("R", nil, nil, lobby.Now())
 	-- Kom det inget svar? Låt spelaren försöka igen.
 	C_Timer.After(4, function()
 		if acted == n then
@@ -261,7 +234,7 @@ local function UpdateRow(i, row)
 			row.portrait:SetTexCoord(0, 1, 0, 1)
 			SetPortraitTexture(row.portrait, unit)
 		else
-			local u = tonumber(id:sub(2)) % 2 / 2
+			local u = (tonumber(id:sub(2)) or 0) % 2 / 2
 			row.portrait:SetTexture(AB.TEX .. "dface.blp")
 			row.portrait:SetTexCoord(u, u + 0.5, 0, 1)
 		end

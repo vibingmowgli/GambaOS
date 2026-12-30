@@ -1,5 +1,18 @@
 # What's new
 
+## 1.11.0
+- New game: Wailing Caverns, a six-reel slot for 2 to 5 players with 729 ways to win, growing up to 4,096
+- Winning symbols fall out and new ones drop in, so one spin can win many times
+- Deviate Eggs hatch into wilds, blast everything around them, raise the multiplier and open a fourth row
+- Mutanus sometimes shows up and eats every letter on the reels
+- Three banners give free spins with a multiplier that never goes down, and everyone's final spin starts at x2
+- Own music and sound effects, and it can be picked in tournaments
+- Fair play: the random numbers are now made by all players together, and every player's addon checks each move. If the host changes something, the game stops and nobody owes anything
+- Everyone who plays together needs this version. Close the game completely before you update
+
+## 1.10.0
+- The new fair play checks were made in this version, which was never released on its own. They are part of 1.11.0
+
 ## 1.9.0
 - New app: Tournament, for 4 to 40 players in your party or raid
 - The leader picks the games, the buy-in, the prize pool and how many places get paid (1 to 5)

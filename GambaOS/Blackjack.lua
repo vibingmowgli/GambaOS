@@ -17,12 +17,11 @@ local hooks = { app = "Blackjack", icon = "jicon", prefix = "ABJack1",
 	bots = { "Rattlegore", "Kirtonos", "Jandice", "Grokk" }, seats = C.MAX_SEATS, fields = { "bank", "min", "max" } }
 local lobby = AB.Lobby(hooks) -- lobby.game är spelet jag är med i
 local view -- senaste läget, avkodat
-local engine -- reglerna, bara hos värden
 local amount, lastBet -- det jag tänker satsa, och min förra satsning
 local pending -- { valid, args, at } mitt val, tills värden har det
 local message, timer = "", 0
 local started = false -- sant från Start tills spelet stängs
-local Refresh, Commit
+local Refresh
 
 local win, scene, board, bar, note, clock, info, setup, intro, help, helpButton, musicButton, soundButton, leaveButton, tradeButton, tray, dealer
 local seats = {} -- skyltarna för plats 2 till 5
@@ -230,78 +229,87 @@ end
 -- Värden kör reglerna
 ---------------------------------------------------------------------------
 -- Vad som ska hända härnäst om ingen hinner, och när bottarna spelar.
-local function Schedule()
+function hooks.Plan(e)
 	timer = timer + 1
-	local e, mine = engine, timer
+	local mine = timer
 	if e.phase == "d" then return end
 	local ready = math.max(0, view.at - GetTime()) -- när det som visas nu är klart
-	local function After(wait, func)
-		C_Timer.After(wait, function()
-			if mine == timer and engine and lobby.game and func() ~= false then Commit() end
-		end)
-	end
 	local function Bot(i) return IsBot(lobby.game.ids[i]) end
 	-- Har huset loggat ut? Då börjar ingen ny hand: ingen ska spela mot en tom stol.
 	local function Away()
 		local id = lobby.game.ids[1]
 		local unit = not IsBot(id) and id ~= Me() and UnitFor(id)
 		if e.gone or IsBot(id) or id == Me() or unit and UnitIsConnected(unit) then return false end
-		C.Drop(e, 1)
+		lobby.Gone(1)
 		return true
+	end
+	local function After(wait, seat, check)
+		C_Timer.After(wait, function()
+			if mine == timer and lobby.game and not (check and Away()) then lobby.Auto(seat) end
+		end)
 	end
 	local spent = math.max(0, GetTime() - view.at)
 	local function Left(time) return ready + math.max(0.1, time + 1.5 - spent) end -- lite extra för nätet
 	local phase = e.phase
 	if phase == "b" then
 		for i = 2, #e.seats do
-			if Bot(i) and not e.seats[i].out and not e.seats[i].bet then
-				After(ready + 0.8 + math.random() * 2.2, function() return C.Bet(e, i, e.count, C.BotBet(e)) end)
-			end
+			if Bot(i) and not e.seats[i].out and not e.seats[i].bet then After(ready + 0.8 + math.random() * 2.2, i) end
 		end
-		After(Left(BET), function() return Away() or C.CallBets(e) end)
+		After(Left(BET), 0, true)
 	elseif phase == "i" then
 		for i = 2, #e.seats do
-			if Bot(i) and #e.seats[i].hands > 0 and not e.seats[i].ins then
-				After(ready + 0.6 + math.random(), function() return C.Insure(e, i, e.count, false) end)
-			end
+			if Bot(i) and #e.seats[i].hands > 0 and not e.seats[i].ins then After(ready + 0.6 + math.random(), i) end
 		end
-		After(Left(INSURE), function() return C.CallInsurance(e) end)
+		After(Left(INSURE), 0)
 	elseif phase == "t" then
-		local bot = Bot(e.turn)
-		After(bot and ready + 0.8 + math.random() * 0.9 or Left(TURN), function() return C.Act(e, e.turn, bot and C.Best(e, e.turn) or "S") end)
+		After(Bot(e.turn) and ready + 0.8 + math.random() * 0.9 or Left(TURN), e.turn)
 	elseif phase == "e" then
-		After(ready, function()
-			Away()
-			return C.Next(e)
-		end)
+		After(ready, 0, true)
 	else -- huset. Har det lämnat bordet går det av sig självt
-		After(e.gone and ready + 0.5 or Left(HOUSE), function() return phase == "c" and Away() or C.Go(e) end)
+		After(e.gone and ready + 0.5 or Left(HOUSE), 0, phase == "c")
 	end
 end
 
-function Commit()
-	engine.n = engine.n + 1
-	local text = C.Encode(engine)
-	Post("ST", lobby.game.id, text)
-	Receive(text)
-	Schedule()
+---------------------------------------------------------------------------
+-- Reglerna, som alla räknar ut själva (se Fair.lua)
+---------------------------------------------------------------------------
+function hooks.Fresh(p, count, random, base)
+	local e = C.New(count, p[1], p[2], p[3], random)
+	e.start = base
+	return e
 end
+-- B: satsa "hand.summa", I: försäkra "hand.1", T: spela (H, S, D eller P), G: huset delar ut eller utför valet, E: huset stänger
+function hooks.Step(e, seat, act, arg, bot)
+	if act == "A" then return C.Auto(e, seat, bot) end
+	local count, value = arg:match("^(%d+)%.(%d+)$")
+	if act == "B" then return C.Bet(e, seat, tonumber(count), tonumber(value)) end
+	if act == "I" then return C.Insure(e, seat, tonumber(count), value == "1") end
+	if act == "T" then return C.Act(e, seat, arg) end
+	return seat == 1 and (act == "G" and C.Go(e) or act == "E" and C.Close(e))
+end
+function hooks.Duty(e, seat)
+	local s = e.seats[seat]
+	if s.out or s.left then return end
+	if seat == 1 then
+		if e.phase == "c" or e.phase == "h" or e.phase == "r" then return "h" .. e.count .. "." .. e.n, HOUSE end
+	elseif e.phase == "b" and not s.bet then return "b" .. e.count, BET
+	elseif e.phase == "i" and #s.hands > 0 and not s.ins then return "i" .. e.count, INSURE
+	elseif e.phase == "t" and e.turn == seat then return "t" .. e.count .. "." .. e.hand .. "." .. #s.hands[e.hand].cards .. "." .. #s.hands, TURN end
+end
+hooks.Out = C.Drop
+hooks.Encode, hooks.Save, hooks.Load = C.Encode, C.Encode, C.Decode
+-- Jag har lämnat bordet, men handen jag är med i ska räknas.
+function hooks.Left(run, e) AB.Debts.Table(hooks.app, run, e) end
 
 local function Needs(room) return room.min * C.WORST * math.max(1, #room.ids - 1) end -- minsta banken för de som är med
 local function StartGame()
 	local game = lobby.game
 	setup.Blur()
 	if #game.ids < 2 or game.bank < Needs(game) then return end
-	local n = engine and engine.n or 0
-	game.playing, view = true, nil
-	engine = C.New(#game.ids, game.bank, game.min, game.max, math.random)
-	engine.n, engine.start = n, n
-	PostRoster()
-	Commit()
+	lobby.Begin()
 end
 
 local function NewGame()
-	engine = nil
 	local db = AB.db.blackjackTable or {}
 	-- 1000g var förvalet förut. Den som aldrig ändrat det får det nya.
 	if db.bank == 1000 and (db.min == 5 and db.max == 50 or db.min == 2 and db.max == 15) then db = {} end
@@ -317,43 +325,17 @@ function hooks.Open() if not hooks.Visible() then AB.ToggleBlackjack() end end
 function hooks.Message(text) message = text end
 hooks.Over = Over
 function hooks.Invited(who, room) return who .. " is the house and opens a blackjack table! Bets " .. Comma(room.min) .. "g to " .. Comma(room.max) .. "g." end
-function hooks.State() return engine and C.Encode(engine) end
 hooks.Receive = Receive
-
-function hooks.Act(id, kind, a, b)
-	local e, seat = engine, Seat(id)
-	if not e or not seat then return end
-	a = tonumber(a)
-	local ok = kind == "bet" and C.Bet(e, seat, a, tonumber(b)) or kind == "ins" and C.Insure(e, seat, a, b == "1")
-		or kind == "act" and a == e.n and C.Act(e, seat, b)
-		or seat == 1 and a == e.n and (kind == "go" and C.Go(e) or kind == "end" and C.Close(e))
-	if ok then Commit() end
-end
 
 function hooks.Reset(closed)
 	if closed and lobby.game then AB.Debts.CloseTable(lobby.game.id) end
 	view, timer, pending, amount = nil, timer + 1, nil, nil
 	if board then board.Clear() end
 	if not closed then return end
-	engine, started = nil, false
+	started = false
 end
 
--- Värden försvann, och jag kör reglerna vidare. Försvann huset för gott spelas handen klart och bordet stänger.
-function hooks.Resume(text)
-	local e = C.Decode(text)
-	if not e or #e.seats ~= #lobby.game.ids then return false end
-	if not view or view.n < e.n then Receive(text) end
-	engine = e
-	C.Resume(e, math.random)
-	Schedule()
-	return true
-end
-
-function hooks.Drop(seat, bot)
-	if not bot or not engine then return end
-	C.Drop(engine, seat)
-	Commit()
-end
+function hooks.Drop() end
 
 ---------------------------------------------------------------------------
 -- Spelarens val
@@ -362,12 +344,8 @@ end
 local function Push()
 	local p = pending
 	if not p or not p.valid() then return end
-	if Hosting() then
-		pending = nil
-		hooks.Act(Me(), unpack(p.args()))
-		return
-	end
-	Post("ACT", lobby.game.id, Me(), unpack(p.args()))
+	local act, value, exact = p.args()
+	lobby.Play(act, value, nil, exact and lobby.Now())
 	C_Timer.After(3.5, function() if pending == p then Push() end end)
 end
 local function Choose(valid, args)
@@ -382,21 +360,21 @@ local function Bet(sum)
 	if sum > 0 then lastBet = sum end
 	Sound("jchip")
 	Choose(function() return Playing() and view.phase == "b" and view.count == count and view.seats[mine] and not view.seats[mine].bet end,
-		function() return { "bet", count, sum } end)
+		function() return "B", count .. "." .. sum end)
 end
 local function Insure(yes)
 	if Duty() ~= "insure" then return end
 	local mine, count = MySeat(), view.count
 	Sound("jchip")
 	Choose(function() return Playing() and view.phase == "i" and view.count == count and view.seats[mine] and not view.seats[mine].ins end,
-		function() return { "ins", count, yes and 1 or 0 } end)
+		function() return "I", count .. "." .. (yes and 1 or 0) end)
 end
 local function Now(kind, value)
 	local mark = Mark(view)
-	Choose(function() return Playing() and Mark(view) == mark end, function() return { kind, view.n, value or 0 } end)
+	Choose(function() return Playing() and Mark(view) == mark end, function() return kind, value, kind ~= "E" end)
 end
-local function Play(act) if Duty() == "play" and C.Can(view, view.turn, act) then Now("act", act) end end
-local function House() if Duty() == "house" then Now("go") end end
+local function Play(act) if Duty() == "play" and C.Can(view, view.turn, act) then Now("T", act) end end
+local function House() if Duty() == "house" then Now("G") end end
 
 -- Det jag tänker satsa: förra handens summa, annars den lägsta.
 local function Amount()
@@ -450,7 +428,7 @@ local function ButtonList()
 		return { { text = "Insurance " .. Gold(view.seats[mine].bet), look = 1, func = function() Insure(true) end, weight = 1.35 }, { text = "No thanks", look = 2, func = function() Insure(false) end } }
 	elseif mine == 1 and (view.phase == "b" or view.phase == "c") then
 		return { { text = "Deal the cards", look = 1, off = duty ~= "house", func = House, pulse = true, weight = 1.35 },
-			{ text = "Close table", look = 2, func = function() if C.CanClose(view) then Now("end") end end } }
+			{ text = "Close table", look = 2, func = function() if C.CanClose(view) then Now("E") end end } }
 	elseif mine == 1 and view.phase == "r" then
 		return { { text = view.hidden and "Turn your card" or "Draw a card", look = 3, off = duty ~= "house", func = House, pulse = true, weight = 1.35 } }
 	end

@@ -59,9 +59,17 @@ function T.Count(n, want)
 	return a * T.Games(a, want) / 2 + b * T.Games(b, want) / 2
 end
 
+-- Spelen turas om. Efter gruppspelet beror spelet på vilken match det är, inte på vilken grupp som blev klar först,
+-- så att alla kan räkna fram samma matcher ur lottningen och resultaten.
+local OFFSET = { ["3"] = 0, ["4"] = 1, Q = 0, S = 4, T = 6, F = 7, V = 8 }
 local function Add(e, stage, wave, seats)
 	local list = e.matches
-	list[#list + 1] = { stage = stage, wave = wave, game = e.games[(#list + (e.shift or 0)) % #e.games + 1], seats = seats, state = "p", extra = 0, try = 0 }
+	local at = #list
+	if OFFSET[stage] then
+		at = OFFSET[stage]
+		for _, m in ipairs(list) do if m.stage == "1" or m.stage == "2" or m.stage == stage then at = at + 1 end end
+	end
+	list[#list + 1] = { stage = stage, wave = wave, game = e.games[(at + e.shift) % #e.games + 1], seats = seats, state = "p", extra = 0, try = 0 }
 end
 
 local function Shuffle(list, random)
@@ -73,9 +81,9 @@ local function Shuffle(list, random)
 end
 T.Shuffle = Shuffle
 
--- e.players ska redan vara lottade. rounds och advance är ledarens val.
-function T.Start(e, random)
-	e.random, e.shift, e.matches, e.phase = random, random(#e.games) - 1, {}, "g"
+-- e.players ska redan vara lottade. rounds och advance är ledarens val. dice(grupp, omgång): slumpen för ett omspel.
+function T.Start(e, random, dice)
+	e.dice, e.shift, e.matches, e.phase = dice or function() return random end, random(#e.games) - 1, {}, "g"
 	e.advance = T.Advancing(#e.players, e.advance)
 	local a, b = Pairs(T.Members(e, 1), e.rounds), Pairs(T.Members(e, 2), e.rounds)
 	for i = 1, math.max(#a, #b) do
@@ -159,7 +167,7 @@ local function Decide(e, group, rows)
 			local tied, wave = {}, 0
 			for _, r in ipairs(rows) do if Same(r, rows[cut]) then tied[#tied + 1] = r.i end end
 			for _, m in ipairs(e.matches) do if m.stage == tostring(group + 2) then wave = math.max(wave, m.wave) end end
-			Shuffle(tied, e.random)
+			Shuffle(tied, e.dice(group, wave + 1))
 			local tables = {}
 			for t = 1, math.ceil(#tied / T.TABLE) do tables[t] = {} end
 			for i, who in ipairs(tied) do table.insert(tables[i % #tables + 1], who) end
@@ -232,6 +240,31 @@ function T.Advance(e)
 	for _, m in ipairs(e.matches) do if m.state ~= "d" then return false end end
 	e.phase = "d"
 	return true
+end
+
+-- Räknar om hela turneringen från lottningen och de resultat som finns. Sant om matcherna och fasen är precis de som ska finnas.
+function T.Check(e, random, dice)
+	local c = { players = e.players, games = e.games, rounds = e.rounds, advance = e.advance, places = e.places, split = e.split, buyin = e.buyin, bonus = e.bonus }
+	T.Start(c, random, dice)
+	local given, count = {}, {}
+	for _, m in ipairs(e.matches) do
+		local key = m.stage .. m.wave
+		count[key] = (count[key] or 0) + 1
+		given[key .. "." .. count[key]] = m
+	end
+	local at, used = 0, {}
+	repeat
+		while c.matches[at + 1] do
+			at = at + 1
+			local m = c.matches[at]
+			local key = m.stage .. m.wave
+			used[key] = (used[key] or 0) + 1
+			local real = given[key .. "." .. used[key]]
+			if not real or real.game ~= m.game or table.concat(real.seats, ",") ~= table.concat(m.seats, ",") then return false end
+			if real.state == "d" then m.state, m.extra = "d", real.extra end
+		end
+	until not T.Advance(c)
+	return #c.matches == #e.matches and c.phase == e.phase and c.advance == e.advance
 end
 
 -- Slutplaceringarna 1-5, så långt de är avgjorda: { [plats] = nummer }

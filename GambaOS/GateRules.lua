@@ -189,7 +189,7 @@ end
 -- ingenting att tjuvkika på, och alla dörrar är lika bra.
 function C.Pick(e, i, door)
 	local last = e.last
-	if e.phase ~= "g" or e.turn ~= i or last.doors[door] ~= 0 then return false end
+	if e.phase ~= "g" or e.turn ~= i or not door or last.doors[door] ~= 0 then return false end
 	local function Hide(at)
 		local left = {}
 		for value = 1, #C.DOORS do

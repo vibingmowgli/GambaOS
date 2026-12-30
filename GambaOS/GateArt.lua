@@ -131,6 +131,8 @@ local function Flame(parent, file, sub, shift)
 	return f
 end
 
+Art.Flame, Art.Pose = Flame, Pose -- används också av Wailing Caverns
+
 ---------------------------------------------------------------------------
 -- Knapparna: den första är stor, resten mindre.
 ---------------------------------------------------------------------------

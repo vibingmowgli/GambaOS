@@ -12,12 +12,11 @@ local hooks = { app = "Roulette", icon = "ricon", prefix = "ABRoul1",
 	bots = { "Rattlegore", "Kirtonos", "Jandice", "Vectus" }, seats = C.MAX_SEATS, fields = { "stake" } }
 local lobby = AB.Lobby(hooks) -- lobby.game är spelet jag är med i
 local view -- senaste läget, avkodat
-local engine -- reglerna, bara hos värden
 local bets, before, sent = {}, nil, nil -- det jag lagt ut, förra satsningen, och { spin, text } som jag låst
 local chip = 25
 local message, timer = "", 0
 local started = false -- sant från Start tills spelet stängs
-local Refresh, Commit, Resend
+local Refresh, Resend
 
 local win, scene, wheel, board, bar, note, clock, side, head, pot, setup, intro, help, helpButton, musicButton, soundButton, tray, history
 local rows = {}
@@ -84,7 +83,7 @@ local function TurnText()
 		return left == C.CHIPS and "Place your " .. C.CHIPS .. " chips. Your bets are secret until all have locked." .. extra or left .. " chips left to place." .. extra
 	end
 	local waiting = 0
-	for _, seat in ipairs(view.seats) do if not seat.out and not seat.locked then waiting = waiting + 1 end end
+	for i, seat in ipairs(view.seats) do if not seat.out and not seat.locked and not IsBot(lobby.game.ids[i]) then waiting = waiting + 1 end end
 	local mine = MySeat()
 	if mine and view.seats[mine].out then return "You're out. The leaders are breaking the tie." end
 	return "Locked! Waiting for " .. waiting .. (waiting == 1 and " player..." or " players...")
@@ -189,47 +188,50 @@ end
 ---------------------------------------------------------------------------
 -- Värden
 ---------------------------------------------------------------------------
-local function HostLock(id, spin, list)
-	if engine and C.Lock(engine, Seat(id), spin, list) then Commit() end
-end
-
--- Bottarna satsar efter en stund. Spelare som inte hinner får sina marker på rött eller svart.
-local function Schedule(wait)
+-- Kulan rullar när alla har låst. De som inte hinner får sina marker på rött eller svart.
+local opened -- när det gick att börja satsa
+function hooks.Plan(e, after)
 	timer = timer + 1
-	if engine.phase == "d" then return end
-	local mine, spin = timer, C.Spin(engine)
-	for i, seat in ipairs(engine.seats) do
-		if not seat.out and not seat.locked then
-			local bot = IsBot(lobby.game.ids[i])
-			C_Timer.After(wait + (bot and 1.5 + math.random() * 5 or TURN + 2), function()
-				if mine ~= timer or not engine or not lobby.game then return end
-				HostLock(lobby.game.ids[i], spin, bot and C.BotBets(math.random) or C.Complete({}, math.random))
-			end)
+	if e.phase == "d" then return end
+	if not after or not opened then opened = view.at
+	elseif e.ev == "s" then opened = GetTime() + 1
+	elseif e.ev == "r" then opened = GetTime() + Art.DURATION end
+	local mine, waiting, humans = timer, false, false
+	for i, seat in ipairs(e.seats) do
+		if not seat.out and not IsBot(lobby.game.ids[i]) then
+			humans = true
+			waiting = waiting or not seat.locked
 		end
 	end
-end
-
-function Commit()
-	engine.n = engine.n + 1
-	local text = C.Encode(engine)
-	Post("ST", lobby.game.id, text)
-	Receive(text)
-	if engine.ev == "s" then Schedule(1) elseif engine.ev == "r" then Schedule(Art.DURATION) end
+	local at = waiting and opened + TURN + 2 or not humans and opened + 3 or GetTime() + 0.8
+	C_Timer.After(math.max(0.1, at - GetTime()), function()
+		if mine == timer then lobby.Auto(0) end
+	end)
 end
 
 local function StartGame()
 	if #lobby.game.ids < 2 then return end
 	setup.input:ClearFocus()
-	local n = engine and engine.n or 0
-	lobby.game.playing, view = true, nil
-	engine = C.New(#lobby.game.ids, lobby.game.stake, math.random)
-	engine.n = n
-	PostRoster()
-	Commit()
+	lobby.Begin()
 end
 
+---------------------------------------------------------------------------
+-- Reglerna, som alla räknar ut själva (se Fair.lua)
+---------------------------------------------------------------------------
+function hooks.Fresh(p, count, random) return C.New(count, p[1], random) end
+-- L: lås satsningen, A med plats 0: alla är klara eller tiden ute, och kulan rullar
+function hooks.Step(e, seat, act, arg)
+	if act == "A" then return seat == 0 and C.Roll(e) end
+	local spin, seal = arg:match("^(%d+)%.(%x+)$")
+	return act == "L" and C.Lock(e, seat, tonumber(spin), seal)
+end
+function hooks.Duty(e, seat)
+	if e.phase == "b" and not e.seats[seat].out and not e.seats[seat].locked then return "b" .. #e.hist, TURN end
+end
+function hooks.Sealed(e, seat) return e.seats[seat].seal end
+hooks.Encode, hooks.Save, hooks.Load = C.Encode, C.Save, C.Load
+
 local function NewGame()
-	engine = nil
 	lobby.New({ stake = AB.db.rouletteBuyIn or 100 })
 end
 
@@ -242,8 +244,6 @@ function hooks.Open() if not hooks.Visible() then AB.ToggleRoulette() end end
 function hooks.Message(text) message = text end
 function hooks.Over() return view ~= nil and view.phase == "d" end
 function hooks.Invited(who, room) return who .. " dares you to spin the wheel of Scholomance!" .. AB.BuyIn(room) end
-function hooks.State() return engine and C.Encode(engine) end
-function hooks.Act(id, spin, text) HostLock(id, tonumber(spin), C.Unpack(text)) end
 hooks.Receive = Receive
 hooks.Start = StartGame
 
@@ -255,30 +255,10 @@ function hooks.Reset(closed)
 		board.Clear()
 	end
 	if not closed then return end
-	engine, started = nil, false
+	started = false
 end
 
--- Den förra värden försvann, och jag kör reglerna vidare. Bara hen visste vad de andra satsat,
--- så alla låses upp, och var och ens spel skickar sin satsning igen (Resend).
-function hooks.Resume(text)
-	local e = C.Decode(text)
-	if not e or #e.seats ~= #lobby.game.ids then return false end
-	if not view or view.n < e.n then Receive(text) end
-	engine, e.random = e, math.random
-	if e.phase == "b" then
-		C.Unlock(e)
-		e.n = e.n + 1
-		local at = view.at
-		Receive(C.Encode(e))
-		if view then view.at = math.max(at, GetTime() - TURN + 15) end
-	end
-	Schedule(math.max(0, view.at - GetTime())) -- efter det som visas just nu
-	return true
-end
-
-function hooks.Drop(_, bot)
-	if bot then Schedule(math.max(0, view.at - GetTime())) end -- efter pågående snurr
-end
+function hooks.Drop() end
 
 ---------------------------------------------------------------------------
 -- Spelarens val
@@ -287,13 +267,9 @@ end
 function Resend()
 	local seat = MySeat()
 	if not sent or not seat or view.phase ~= "b" or sent.spin ~= C.Spin(view) or view.seats[seat].locked then return end
-	if Hosting() then
-		HostLock(Me(), sent.spin, C.Unpack(sent.text))
-		return
-	end
 	if sent.at and GetTime() - sent.at < 3.5 then return end
 	sent.at = GetTime()
-	Post("ACT", lobby.game.id, Me(), sent.spin, sent.text)
+	lobby.Play("L", sent.spin .. ".", sent.text)
 	C_Timer.After(4, function() if Playing() then Resend() end end)
 end
 
@@ -435,7 +411,7 @@ local function UpdateRow(i, row)
 	local leads = best > 0 and total == best
 	row.crown:SetShown(leads)
 	row.dot:SetShown(not leads)
-	local locked = view.phase == "b" and not Spinning() and (seat.locked or mine and sent ~= nil and sent.spin == C.Spin(view))
+	local locked = view.phase == "b" and not Spinning() and (seat.locked or IsBot(lobby.game.ids[i]) or mine and sent ~= nil and sent.spin == C.Spin(view))
 	row.lock:SetShown(locked and not seat.out)
 	local text = ""
 	if row.winner then text = "Winner!"

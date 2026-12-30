@@ -13,9 +13,8 @@ local hooks = { app = "Greedy Goblin", icon = "gicon", prefix = "ABGoblin4", -- 
 	bots = { "Grizzle", "Snikk", "Boomba", "Fizzle" }, seats = R.MAX_SEATS, fields = { "target", "stake" } }
 local lobby = AB.Lobby(hooks) -- lobby.game är spelet jag är med i
 local view -- senaste läget, avkodat
-local engine -- reglerna, bara hos värden
 local message, timer, acted = "", 0, nil
-local Refresh, Commit, PlayEvents
+local Refresh, PlayEvents
 
 local MAX_BUYIN = 999999
 local win, scene, ribbon, note, clock, introBox, intro, setup
@@ -107,77 +106,42 @@ end
 ---------------------------------------------------------------------------
 -- Värden
 ---------------------------------------------------------------------------
-local function Later(seconds, func)
+-- Vad som händer om ingen gör något. e: läget.
+function hooks.Plan(e)
 	timer = timer + 1
-	local mine = timer
-	C_Timer.After(seconds, function()
-		if mine == timer and engine then func() end
+	if e.phase == "d" then return end
+	local mine, seat = timer, e.phase == "r" and 0 or e.turn
+	local wait = seat == 0 and PAUSE or IsBot(lobby.game.ids[seat]) and 1.6 + math.random() or e.phase == "p" and PICK or TURN
+	C_Timer.After(wait, function()
+		if mine == timer then lobby.Auto(seat) end
 	end)
-end
-
--- Bottar, och spelare som inte hinner välja.
-local function AutoPlay(bot)
-	local i = engine.turn
-	if engine.phase == "p" then
-		R.Pick(engine, i, R.BotTarget(engine, i))
-	elseif bot and R.BotGrabs(engine, i) or not R.Bank(engine, i) then
-		R.Grab(engine, i)
-	end
-	Commit()
-end
-
--- Vad som händer om ingen gör något.
-local function Schedule()
-	if engine.phase == "r" then
-		Later(PAUSE, function()
-			R.StartRound(engine)
-			Commit()
-		end)
-	elseif engine.phase == "d" then
-		timer = timer + 1
-	elseif IsBot(lobby.game.ids[engine.turn]) then
-		Later(1.6 + math.random(), function() AutoPlay(true) end)
-	else
-		Later(engine.phase == "p" and PICK or TURN, function() AutoPlay(false) end)
-	end
-end
-
-function Commit()
-	engine.n = engine.n + 1
-	local text = R.Encode(engine)
-	Post("ST", lobby.game.id, text)
-	Receive(text)
-	Schedule()
-end
-
-local function HostAct(id, n, action, arg)
-	if not engine or n ~= engine.n or Seat(id) ~= engine.turn then return end
-	local i, ok = engine.turn, false
-	if action == "G" then
-		ok = R.Grab(engine, i)
-	elseif action == "B" then
-		ok = R.Bank(engine, i)
-	elseif action == "T" then
-		ok = R.Pick(engine, i, arg)
-	end
-	if ok then Commit() end
 end
 
 local function StartGame()
 	if #lobby.game.ids < 2 then return end
 	setup.input:ClearFocus()
-	-- Lotta platserna, eftersom det är en liten nackdel att börja.
-	for i = #lobby.game.ids, 2, -1 do
-		local j = math.random(i)
-		lobby.game.ids[i], lobby.game.ids[j] = lobby.game.ids[j], lobby.game.ids[i]
-	end
-	lobby.game.playing, view = true, nil
-	local n = engine and engine.n or 0 -- fortsätt räkna vid revansch
-	engine = R.New(#lobby.game.ids, lobby.game.target, math.random)
-	engine.n = n
-	PostRoster()
-	Commit()
+	lobby.Begin()
 end
+
+---------------------------------------------------------------------------
+-- Reglerna, som alla räknar ut själva (se Fair.lua)
+---------------------------------------------------------------------------
+function hooks.Fresh(p, count, random) return R.New(count, p[1], random) end
+-- G: ta ett kort, B: säkra säcken, T: välj ett offer. A med plats 0: nästa runda.
+function hooks.Step(e, seat, act, arg, bot)
+	if act == "A" and seat == 0 then
+		if e.phase ~= "r" then return false end
+		R.StartRound(e)
+		return true
+	elseif act == "A" then
+		return R.Auto(e, seat, bot)
+	end
+	return act == "G" and R.Grab(e, seat) or act == "B" and R.Bank(e, seat) or act == "T" and R.Pick(e, seat, tonumber(arg))
+end
+function hooks.Duty(e, seat)
+	if (e.phase == "t" or e.phase == "p") and e.turn == seat then return e.n, e.phase == "p" and PICK or TURN end
+end
+hooks.Encode, hooks.Save, hooks.Load = R.Encode, R.Save, R.Load
 
 local function NewGame() lobby.New({ target = 100, stake = AB.db.goblinBuyIn or 0 }) end
 
@@ -190,45 +154,21 @@ function hooks.Open() if not hooks.Visible() then AB.ToggleGoblin() end end
 function hooks.Message(text) message = text end
 function hooks.Over() return view ~= nil and view.phase == "d" end
 function hooks.Invited(who, room) return who .. " wants to play! First to " .. room.target .. "." .. AB.BuyIn(room) end
-function hooks.State() return engine and R.Encode(engine) end
-function hooks.Act(id, n, action, arg) HostAct(id, tonumber(n), action, tonumber(arg)) end
 hooks.Receive = Receive
 hooks.Start = StartGame
 
-function hooks.Reset(closed)
-	view, timer = nil, timer + 1
-	if closed then engine = nil end
-end
+function hooks.Reset() view, timer = nil, timer + 1 end
 
--- Den förra värden försvann, och jag kör reglerna vidare från samma läge.
-function hooks.Resume(text)
-	local e = R.Decode(text)
-	if not e or #e.seats ~= #lobby.game.ids then return false end
-	if not view or view.n < e.n then Receive(text) end
-	engine, acted, e.random = e, nil, math.random
-	R.Resume(e, lobby.game.target)
-	Schedule()
-	return true
-end
-
-function hooks.Drop(seat, bot)
-	if bot and engine.turn == seat and (engine.phase == "t" or engine.phase == "p") then
-		Later(1.6, function() AutoPlay(true) end)
-	end
-end
+function hooks.Drop() end
 
 ---------------------------------------------------------------------------
 -- Spelarens val
 ---------------------------------------------------------------------------
 local function Act(action, arg)
 	if not MyTurn() or acted == view.n then return end
-	if Hosting() then
-		HostAct(Me(), view.n, action, arg)
-		return
-	end
 	local n = view.n
 	acted = n
-	Post("ACT", lobby.game.id, Me(), n, action, arg or 0)
+	lobby.Play(action, arg, nil, lobby.Now())
 	-- Kom det inget svar? Låt spelaren försöka igen.
 	C_Timer.After(4, function()
 		if acted == n then

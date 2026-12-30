@@ -2,8 +2,8 @@
 local _, AB = ...
 
 local win, rows
-local MUTES = { "candyMute", "deathMute", "gateMute", "rouletteMute", "blackjackMute" }
-local SILENTS = { "goblinSilent", "candySilent", "deathSilent", "gateSilent", "rouletteSilent", "blackjackSilent" }
+local MUTES = { "candyMute", "deathMute", "gateMute", "caveMute", "rouletteMute", "blackjackMute" }
+local SILENTS = { "goblinSilent", "candySilent", "deathSilent", "gateSilent", "caveSilent", "rouletteSilent", "blackjackSilent" }
 
 -- På om något av spelen har ljudet på. Spelens egna knappar styr sitt eget spel.
 local function AnyOn(keys)

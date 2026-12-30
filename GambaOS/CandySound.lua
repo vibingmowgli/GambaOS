@@ -6,7 +6,7 @@ local S = {}
 AB.CandySound = S
 
 local PATH = "Interface\\AddOns\\GambaOS\\Sounds\\"
-local TRACKS = { music = 64, dmusic = 60, smusic = 60, rmusic = 48, jmusic = 48 } -- melodiernas längd i sekunder
+local TRACKS = { music = 64, dmusic = 60, smusic = 60, rmusic = 48, jmusic = 48, vmusic = 48, vrush = 32 } -- melodiernas längd i sekunder
 local handles = {} -- [namn] = det som spelas nu
 local wanted = {} -- melodier som är på. Den som slogs på sist hörs
 local playing, again -- melodin som hörs, och när den ska börja om

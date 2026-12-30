@@ -13,7 +13,7 @@ AB.DEVICES = {
 local TEX = "Interface\\AddOns\\GambaOS\\Textures\\"
 -- De stora bilderna är BLP, så att addonet blir litet nog att skicka. Resten är TGA.
 local BLP = {}
-for name in ("bscene barm bparrot bpirate bcards bbtn gblur fback dheat snum cray cback daxe dblur dbutton dface dnums dorc dring dscene dtitle fhero gface ggoblin gscene hills1 hills2 hills3 hills4 rcastle rface rgo rlich rlip rpillar rpoint rring rscene rtitle rwheel sback sbackf sblur sboss sbossf sdoor sfire sflame sgate sky slogo sportal ssym swords tcrown tgob tpod"):gmatch("%S+") do BLP[name] = true end
+for name in ("bscene barm bparrot bpirate bcards bbtn gblur fback dheat snum cray cback daxe dblur dbutton dface dnums dorc dring dscene dtitle fhero gface ggoblin gscene hills1 hills2 hills3 hills4 rcastle rface rgo rlich rlip rpillar rpoint rring rscene rtitle rwheel sback sbackf sblur sboss sbossf sdoor sfire sflame sgate sky slogo sportal ssym swords tcrown tgob tpod vframe vhero vmut vscene vscenep vsign vsym vtitle vwords"):gmatch("%S+") do BLP[name] = true end
 
 function AB.Tex(parent, layer, file, sub)
 	local t = parent:CreateTexture(nil, layer, nil, sub)

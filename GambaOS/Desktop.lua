@@ -11,6 +11,7 @@ local APPS = {
 	{ "Candy Slots", AB.TEX .. "cicon.tga", function() AB.ToggleCandy() end },
 	{ "Death Roll", AB.TEX .. "dicon.tga", function() AB.ToggleDeath() end },
 	{ "Gate of Scholomance", AB.TEX .. "sicon.tga", function() AB.ToggleGate() end },
+	{ "Wailing Caverns", AB.TEX .. "vicon.tga", function() AB.ToggleCave() end },
 	{ "Debts", AB.TEX .. "bicon.tga", function() AB.ToggleDebts() end },
 	{ "Stats", AB.TEX .. "ticon.tga", function() AB.ToggleStats() end },
 	{ "Settings", AB.TEX .. "oicon.tga", function() AB.ToggleSettings() end },
@@ -23,7 +24,7 @@ local APPS = {
 -- Mobilen: de fyra i dockan, och resten i mappar på hemskärmen.
 local PHONE_DOCK = { Party = 1, Chat = 2, ["Find Players"] = 3, Debts = 4 }
 local FOLDERS = {
-	{ "Slots", { "Greedy Goblin", "Candy Slots", "Death Roll", "Gate of Scholomance" } },
+	{ "Slots", { "Greedy Goblin", "Candy Slots", "Death Roll", "Gate of Scholomance", "Wailing Caverns" } },
 	{ "Games", { "Blackjack", "Roulette", "Rock Paper Scissors", "Solo Test" } },
 }
 local PARALLAX = { 5, 10, 17, 26 } -- hur mycket varje bergskedja följer musen
@@ -461,6 +462,7 @@ function AB.BuildDesktop(screen)
 	AB.BuildCandy(d)
 	AB.BuildDeath(d)
 	AB.BuildGate(d)
+	AB.BuildCave(d)
 	AB.BuildRoulette(d)
 	AB.BuildBlackjack(d)
 	AB.BuildDebts(d)

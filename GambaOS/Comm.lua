@@ -4,7 +4,7 @@
 local _, AB = ...
 
 local PREFIX = "GambaOS" -- syns aldrig. Byts det slutar äldre versioner att hittas
-local PROTOCOL = 2 -- höjs när spelen inte längre går ihop med äldre versioner
+local PROTOCOL = 3 -- höjs när spelen inte längre går ihop med äldre versioner
 local WAIT, TRIES = 3, 3 -- så många sekunder väntar vi på svar, och så många gånger frågar vi innan någon räknas som "saknar addonet"
 local INVITE = "Hey! I'm using " .. AB.NAME .. ", a laptop and phone addon for WoW. Install it so we can play together!"
 local UPDATE = "Hey! There is a new version of " .. AB.NAME .. ". Update it so we can play together!"
@@ -23,6 +23,12 @@ function AB.SendGroup(prefix, text)
 	local result = C_ChatInfo.SendAddonMessage(prefix, text, channel)
 	-- Äldre klienter svarar true, nyare 0, när det gick bra.
 	return result == nil or result == true or result == 0
+end
+
+-- Hör hela gruppen den kanalen? I en raid når partykanalen bara några, och då kunde någon säga olika saker till olika spelare.
+function AB.Heard(channel)
+	if channel == "PARTY" then return not IsInRaid() and not IsInGroup(LE_PARTY_CATEGORY_INSTANCE or 2) end
+	return channel == "RAID" or channel == "INSTANCE_CHAT"
 end
 
 -- Alla andra i gruppen, som enheter. I en raid är det hela raiden.

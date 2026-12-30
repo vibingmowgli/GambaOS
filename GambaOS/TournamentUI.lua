@@ -235,7 +235,7 @@ local function BuildSetup()
 		AB.Move(f.gamesTitle, "TOPLEFT", 2, 0)
 		for i, b in ipairs(f.games) do
 			b:SetSize(48, 46)
-			AB.Move(b, "TOPLEFT", (i - 1) * math.min(62, (w - 48) / 4), -16)
+			AB.Move(b, "TOPLEFT", (i - 1) * math.min(62, (w - 48) / (#f.games - 1)), -16)
 		end
 		local half = (w - 8) / 2
 		f.buyin.Layout(half)
@@ -825,7 +825,7 @@ local function Layout(w, h, head)
 	end
 end
 
-local STATUS = { l = "Registration is open", g = "Group stage", k = "Playoffs", d = "Finished", x = "Cancelled" }
+local STATUS = { l = "Registration is open", o = "Drawing the groups", g = "Group stage", k = "Playoffs", d = "Finished", x = "Cancelled" }
 
 local function Foot(e)
 	local a, b = foot[1], foot[2]
@@ -878,7 +878,7 @@ local function Refresh()
 	local phase = e and e.phase
 	local play = phase == "g" or phase == "k" or phase == "d"
 	if wide and tab == "next" then tab = "groups" end
-	empty:SetShown(not e or phase == "x")
+	empty:SetShown(not e or phase == "x" or phase == "o")
 	setup:SetShown(phase == "l")
 	people:SetShown(phase == "l")
 	tabs[1]:SetShown(play and not wide)
@@ -888,9 +888,9 @@ local function Refresh()
 	status:SetText(phase == "l" and T.Owner() and T.Blocked() or STATUS[phase or ""] or "")
 	if empty:IsShown() then
 		local lead = T.Leader()
-		empty.text:SetText((phase == "x" and (e.why or "The tournament was cancelled.") .. "\n\n" or "") ..
+		empty.text:SetText(phase == "o" and "Drawing the groups...\nEvery player's computer takes part,\nso nobody can control the draw." or (phase == "x" and (e.why or "The tournament was cancelled.") .. "\n\n" or "") ..
 			(lead and "Everyone in your party or raid with GambaOS\nis signed up automatically." or "Only " .. T.LeaderName() .. " can start a tournament,\nas the leader of the group."))
-		empty.go:SetShown(lead)
+		empty.go:SetShown(lead and phase ~= "o")
 		empty.go.Set("New tournament", GO, T.New)
 	elseif phase == "l" then
 		setup.Refresh(e)

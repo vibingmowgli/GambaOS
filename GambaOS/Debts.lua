@@ -113,18 +113,29 @@ local HANDLERS = {}
 
 -- Vinnaren påminner. Behövs bara om jag lämnade eller tappade spelet innan det var slut.
 -- Godtas bara för ett spel jag suttit i, och bara på den insats jag gick med på.
+-- Har jag följt spelet själv vet jag redan vem som vann, och då spelar det ingen roll vad någon påstår.
+-- Annars väntar vi en stund. Säger två olika att de vann litar vi inte på någon av dem.
+local claims = {} -- [spel] = vem som säger sig ha vunnit, eller false om flera gör det
 function HANDLERS.OWE(id, from, amount, app)
 	local book, game = Book(), id:match("^(%d+):")
 	local t = game and book.tables[game]
-	if book.seen[id] or not t or amount ~= t.stake * GOLD then return end
-	for _, other in ipairs(t.ids) do
-		if other == from then
-			book.tables[game] = nil
-			Add(id, from, t.names[from], -amount, app)
-			AB.Stats.Record(t, id:match("^(%d+:%d+)") or id, from) -- jag hade lämnat spelet innan det var slut
-			return
-		end
+	if book.seen[id] or not t or amount ~= t.stake * GOLD or AB.Fair.Knows(game) then return end
+	local seated = false
+	for _, other in ipairs(t.ids) do seated = seated or other == from end
+	if not seated then return end
+	if claims[game] ~= nil then
+		if claims[game] ~= from then claims[game] = false end
+		return
 	end
+	claims[game] = from
+	C_Timer.After(15, function()
+		local sure = claims[game] == from
+		claims[game] = nil
+		if not sure or book.tables[game] ~= t or AB.Fair.Knows(game) then return end
+		book.tables[game] = nil
+		Add(id, from, t.names[from], -amount, app)
+		AB.Stats.Record(t, id:match("^(%d+:%d+)") or id, from) -- jag hade lämnat spelet innan det var slut
+	end)
 end
 
 -- Den som ska ha pengarna har strukit skulden.
@@ -204,13 +215,19 @@ function HANDLERS.TAB(id, from, amount)
 	local key, n, i = id:match("^(%d+%-%d+):(%d+):(%d)$")
 	local t = key and Book().tables[key]
 	n, i = tonumber(n), tonumber(i)
-	if not t or not t.booked or not t.ids[i] then return end
+	if not t or not t.booked or not t.ids[i] or AB.Fair.Knows(t.game) then return end
 	local mine = t.ids[i] == Me() and t.ids[1] == from or t.ids[1] == Me() and t.ids[i] == from
 	local before, net = t.turn[i] or 0, amount / HALF
 	if not mine or n <= before or net ~= math.floor(net) then return end
 	if math.abs(net - (t.booked[i] or 0)) > 10 * t.max * math.ceil((n - before) / 3) then return end -- split, dubbla båda och försäkring. En hand är minst tre lägen
 	t.nets[i], t.played[i] = net, true
 	Tab(key, t, i, net, n)
+end
+
+-- Skyddet stoppade spelet. Ingen blir skyldig något, och ingen kan påstå det efteråt.
+function D.Void(game)
+	D.CloseTable(game)
+	Book().tables[game] = nil
 end
 
 -- Har jag suttit i spelet utan att ha sett slutet?
@@ -291,13 +308,18 @@ end
 function HANDLERS.TRN(id, from, amount, app)
 	local book, tour = Book(), id:match("^(%d+):t%d+$")
 	local t = tour and book.tours and book.tours[tour]
-	if not t or book.seen[id] or amount <= 0 then return end
+	if not t or book.seen[id] or amount <= 0 or AB.Tour.Knows(tour) then return end
 	local sum = amount
 	for key, part in pairs(t.paid or {}) do if key ~= id then sum = sum + part end end
 	if sum > t.max then return end
 	t.paid = t.paid or {}
 	t.paid[id] = amount
 	Add(id, from, UnitName(UnitFor(from)), -amount, app)
+end
+
+-- Skyddet stoppade turneringen.
+function D.VoidTour(tour)
+	if Book().tours then Book().tours[tour] = nil end
 end
 
 ---------------------------------------------------------------------------
