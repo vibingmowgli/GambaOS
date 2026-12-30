@@ -1,0 +1,44 @@
+## Interface: 11509, 11600, 11601, 16001
+## Title: |cffffd100Gamba|r|cffffffffOS|r
+## Notes: A phone and laptop with party games. Type /gamba
+## Version: 1.8.2
+## SavedVariables: GambaOSDB
+## IconTexture: Interface\AddOns\GambaOS\Textures\icon.tga
+## AddonCompartmentFunc: GambaOS_OnCompartmentClick
+
+Core.lua
+Comm.lua
+Window.lua
+Party.lua
+Lobby.lua
+Chat.lua
+GoblinRules.lua
+GoblinArt.lua
+Goblin.lua
+CandyRules.lua
+CandyArt.lua
+CandySound.lua
+Candy.lua
+DeathRules.lua
+DeathArt.lua
+Death.lua
+GateRules.lua
+GateArt.lua
+Gate.lua
+RouletteRules.lua
+RouletteArt.lua
+Roulette.lua
+BlackjackRules.lua
+BlackjackArt.lua
+Blackjack.lua
+Stats.lua
+Debts.lua
+DebtsUI.lua
+Finder.lua
+FinderUI.lua
+Notice.lua
+Settings.lua
+StatsUI.lua
+Desktop.lua
+Laptop.lua
+Minimap.lua

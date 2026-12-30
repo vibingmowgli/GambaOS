@@ -1,0 +1,8 @@
+* text=auto
+*.lua text
+*.toc text
+*.tga binary
+*.blp binary
+*.mp3 binary
+*.jpg binary
+*.png binary
