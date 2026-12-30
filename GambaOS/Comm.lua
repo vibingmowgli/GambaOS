@@ -19,10 +19,20 @@ local failed = 0 -- frågor i rad som spelet har stoppat
 -- Skickar till partyt. Returnerar false om spelet stoppade meddelandet.
 function AB.SendGroup(prefix, text)
 	if not IsInGroup() then return false end
-	local channel = IsInGroup(LE_PARTY_CATEGORY_INSTANCE or 2) and "INSTANCE_CHAT" or "PARTY"
+	local channel = IsInGroup(LE_PARTY_CATEGORY_INSTANCE or 2) and "INSTANCE_CHAT" or IsInRaid() and "RAID" or "PARTY"
 	local result = C_ChatInfo.SendAddonMessage(prefix, text, channel)
 	-- Äldre klienter svarar true, nyare 0, när det gick bra.
 	return result == nil or result == true or result == 0
+end
+
+-- Alla andra i gruppen, som enheter. I en raid är det hela raiden.
+function AB.Others()
+	local list, raid = {}, IsInRaid()
+	for i = 1, raid and 40 or 4 do
+		local unit = (raid and "raid" or "party") .. i
+		if UnitExists(unit) and not UnitIsUnit(unit, "player") then list[#list + 1] = unit end
+	end
+	return list
 end
 
 -- Var i gruppen en spelare finns, eller nil.
@@ -30,6 +40,10 @@ function AB.UnitFor(guid)
 	if guid == UnitGUID("player") then return "player" end
 	for i = 1, 4 do
 		if UnitGUID("party" .. i) == guid then return "party" .. i end
+	end
+	if not guid or not IsInRaid() then return nil end
+	for i = 1, 40 do
+		if UnitGUID("raid" .. i) == guid then return "raid" .. i end
 	end
 end
 
@@ -67,9 +81,8 @@ end
 -- De i gruppen som är online, inte har svarat och ska få en fråga till.
 local function Unanswered()
 	local new = {}
-	for i = 1, 4 do
-		local unit = "party" .. i
-		local guid = UnitExists(unit) and UnitGUID(unit)
+	for _, unit in ipairs(AB.Others()) do
+		local guid = UnitGUID(unit)
 		if guid then
 			if not UnitIsConnected(unit) then
 				has[guid], asked[guid] = nil, nil -- fråga på nytt när hen är tillbaka
@@ -178,7 +191,7 @@ events:SetScript("OnEvent", function(_, event, prefix, text)
 				replyQueued = nil
 			end
 		end
-		C_Timer.After(0.3 + math.random(), Reply)
+		C_Timer.After(0.3 + math.random() * (IsInRaid() and 5 or 1), Reply) -- en hel raid ska inte svara samtidigt
 	end
 	AB.RefreshParty()
 end)

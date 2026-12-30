@@ -244,6 +244,10 @@ function hooks.Invited(who, room) return who .. " wants to play Candy Slots!" ..
 function hooks.State() return engine and C.Encode(engine) end
 function hooks.Act(id, n) HostMove(id, tonumber(n)) end
 hooks.Receive = Receive
+function hooks.Start()
+	purse = {}
+	StartGame()
+end
 
 function hooks.Reset(closed)
 	view, timer = nil, timer + 1

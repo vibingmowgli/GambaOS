@@ -16,6 +16,7 @@ local APPS = {
 	{ "Settings", AB.TEX .. "oicon.tga", function() AB.ToggleSettings() end },
 	{ "Roulette", AB.TEX .. "ricon.tga", function() AB.ToggleRoulette() end },
 	{ "Blackjack", AB.TEX .. "jicon.tga", function() AB.ToggleBlackjack() end },
+	{ "Tournament", AB.TEX .. "wicon.tga", function() AB.ToggleTournament() end },
 	{ "Rock Paper Scissors", "INV_Stone_15" },
 	{ "Solo Test", "INV_Misc_Gear_01" },
 }
@@ -253,13 +254,14 @@ local function BuildHome(d, screen)
 		end
 	end
 
-	-- Stats och Settings ligger för sig själva under mapparna.
+	-- De här ligger för sig själva under mapparna.
 	for _, app in ipairs(APPS) do
-		if app[1] == "Stats" or app[1] == "Settings" then
+		if app[1] == "Tournament" or app[1] == "Stats" or app[1] == "Settings" then
 			local b = CreateFrame("Button", nil, grid)
 			b:SetSize(124, 124)
 			singles[#singles + 1] = b
 			AddIcon(b, app, 5)
+			AddBadge(b, { app[1] }, 34)
 			b.name = AB.Text(b, 20)
 			b.name:SetPoint("TOP", b, "BOTTOM", 0, -9)
 			b.name:SetText(app[1])
@@ -297,14 +299,14 @@ local function BuildHome(d, screen)
 		round:SetTexture(AB.TEX .. (wide and "widemask" or "phonemask") .. ".tga", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
 		for i, folder in ipairs(folders) do
 			folder.x, folder.y = mid + (i * 2 - 3) * 104, 262
-			if wide then folder.x, folder.y = mid + (i - 2.5) * 208, 340 end
+			if wide then folder.x, folder.y = mid - 325 + (i - 1) * 198, 340 end
 			AB.Move(folder.button, "CENTER", home, "TOPLEFT", folder.x, -folder.y)
 		end
 		for i, b in ipairs(singles) do
 			if wide then
-				AB.Move(b, "CENTER", home, "TOPLEFT", mid + (i - 0.5) * 208, -371) -- nederkanten i linje med mapparna
+				AB.Move(b, "CENTER", home, "TOPLEFT", mid + 48 + (i - 1) * 144, -371) -- nederkanten i linje med mapparna
 			else
-				AB.Move(b, "CENTER", home, "TOPLEFT", mid + (i * 2 - 3) * 104, -478)
+				AB.Move(b, "CENTER", home, "TOPLEFT", mid + (i - 2) * 138, -478)
 			end
 		end
 		if open then Place() end
@@ -462,6 +464,7 @@ function AB.BuildDesktop(screen)
 	AB.BuildRoulette(d)
 	AB.BuildBlackjack(d)
 	AB.BuildDebts(d)
+	AB.BuildTournament(d)
 	AB.BuildFinder(d)
 	AB.BuildSettings(d)
 	AB.BuildStats(d)

@@ -193,6 +193,7 @@ function hooks.Invited(who, room) return who .. " wants to play! First to " .. r
 function hooks.State() return engine and R.Encode(engine) end
 function hooks.Act(id, n, action, arg) HostAct(id, tonumber(n), action, tonumber(arg)) end
 hooks.Receive = Receive
+hooks.Start = StartGame
 
 function hooks.Reset(closed)
 	view, timer = nil, timer + 1

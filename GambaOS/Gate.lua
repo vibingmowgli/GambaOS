@@ -204,6 +204,7 @@ function hooks.Invited(who, room) return who .. " dares you to enter Scholomance
 function hooks.State() return engine and C.Encode(engine) end
 function hooks.Act(id, n, door) HostMove(id, tonumber(n), tonumber(door)) end
 hooks.Receive = Receive
+hooks.Start = StartGame
 
 function hooks.Reset(closed)
 	view, timer = nil, timer + 1

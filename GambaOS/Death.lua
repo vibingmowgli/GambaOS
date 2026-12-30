@@ -64,7 +64,10 @@ end
 
 local function TurnText()
 	local who = Who(view.turn)
-	if view.phase == "d" then return who .. (who == "You" and " win " or " wins ") .. "the pot of " .. Comma(D.Pot(view)) .. "!" end
+	if view.phase == "d" then
+		local win = who .. (who == "You" and " win" or " wins")
+		return D.Pot(view) > 0 and win .. " the pot of " .. Comma(D.Pot(view)) .. "!" or win .. "!"
+	end
 	return (who == "You" and "Your turn: " or who .. "'s turn: ") .. "1 to " .. Comma(view.max)
 end
 
@@ -181,6 +184,7 @@ function hooks.Invited(who, room) return who .. " dares you to a Death Roll!" ..
 function hooks.State() return engine and D.Encode(engine) end
 function hooks.Act(id, n) HostMove(id, tonumber(n)) end
 hooks.Receive = Receive
+hooks.Start = StartGame
 
 function hooks.Reset(closed)
 	view, timer = nil, timer + 1

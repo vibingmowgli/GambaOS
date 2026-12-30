@@ -165,6 +165,7 @@ function AB.Close()
 	if stage then stage:Hide() end
 end
 
+function AB.IsBuilt() return stage ~= nil end
 function AB.IsOpen() return stage ~= nil and stage:IsShown() end
 
 function AB.Toggle()

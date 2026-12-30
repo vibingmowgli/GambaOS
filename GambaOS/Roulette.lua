@@ -245,6 +245,7 @@ function hooks.Invited(who, room) return who .. " dares you to spin the wheel of
 function hooks.State() return engine and C.Encode(engine) end
 function hooks.Act(id, spin, text) HostLock(id, tonumber(spin), C.Unpack(text)) end
 hooks.Receive = Receive
+hooks.Start = StartGame
 
 function hooks.Reset(closed)
 	view, timer, bets, before, sent = nil, timer + 1, {}, nil, nil

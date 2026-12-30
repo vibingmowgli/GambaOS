@@ -47,8 +47,10 @@ function AB.BuyIn(room) return room.stake > 0 and " Buy in: " .. AB.DeathArt.Com
 -- Lobbyn ger game och invite: { id, host, ids, wait, playing } plus inställningarna.
 -- wait är { guid, läge } för dem i partyt som inte gått med. I meddelandet följer inbjudans nummer med,
 -- så att en ny inbjudan gäller även för den som tackat nej till den förra.
+AB.Lobbies = {} -- [appens namn] = lobbyn. Tournament startar sina matcher genom dem
 function AB.Lobby(o)
-	local L = { Me = Me, IsBot = IsBot, CanHost = CanHost }
+	local L = { Me = Me, IsBot = IsBot, CanHost = CanHost, hooks = o }
+	AB.Lobbies[o.app] = L
 	local ended, was = {}, {} -- spel som stängts, och spel jag suttit i
 	local num, no, shown = {}, {}, {} -- [spel] = senaste inbjudan, den jag tackat nej till, och den som visats som notis
 	local heard, lastSync = 0, -100 -- när värden senast hördes av, och när vi senast frågade
@@ -82,7 +84,7 @@ function AB.Lobby(o)
 	local names = {}
 	local function Name(id)
 		if id == Me() then return "You" end
-		if IsBot(id) then return o.bots[tonumber(id:sub(2))] or "Bot" end
+		if IsBot(id) then return L.game and AB.Tour.BotName(L.game.id, id) or o.bots[tonumber(id:sub(2))] or "Bot" end
 		local unit = UnitFor(id)
 		if unit then names[id] = UnitName(unit) end
 		return names[id] or "Someone"
@@ -278,6 +280,28 @@ function AB.Lobby(o)
 		o.Refresh()
 	end
 
+	-- En match i en turnering: bordet är redan bestämt och spelet börjar direkt.
+	function L.Match(id, ids)
+		if L.game then L.Quit() end
+		L.invite, latest = nil, nil
+		Settle()
+		o.Reset(true)
+		o.Message("")
+		local game = { id = id, host = Me(), ids = ids, wait = {}, playing = true, term = 0,
+			invited = {}, count = {}, reply = {}, asked = {}, gone = {} }
+		for _, field in ipairs(o.fields) do game[field] = 0 end
+		if game.start then game.start = 1000 end -- Death Roll
+		if game.target then game.target = 100 end -- Greedy Goblin
+		L.game = game
+		o.Start()
+		C_Timer.After(2, function() Beat(id) end)
+	end
+
+	-- Stänger bara hos mig. Matchen är slut, eller så ska en annan börja.
+	function L.Quit(text)
+		if L.game then CloseGame(text, true) end
+	end
+
 	-- Tillbaka till lobbyn med samma spelare, för att ändra något eller släppa in fler.
 	function L.Back()
 		L.game.playing = false
@@ -291,6 +315,13 @@ function AB.Lobby(o)
 	-----------------------------------------------------------------------
 	function L.Leave()
 		local old = L.game
+		if AB.Tour.Match(old.id) then
+			if o.Over() then
+				L.Quit()
+				return
+			end
+			AB.Tour.Forfeit(old.id)
+		end
 		if Hosting() and old.playing and not o.Over() and L.Heirs()[1] then
 			no[old.id] = 0
 			Post("PASS", old.id, Me())
@@ -535,6 +566,7 @@ function AB.Lobby(o)
 		AB.Seen(host)
 		if ended[id] or not wait or host == Me() or not UnitFor(host) then return end
 		local term, leader = tonumber((select(6 + #o.fields, ...))) or 0, Leader()
+		local match = AB.Tour.Match(id) ~= nil
 		if L.game and L.game.id == id then
 			local now = L.game
 			if passed and host == now.host then return end -- ett försenat meddelande från den som just lämnat
@@ -549,13 +581,13 @@ function AB.Lobby(o)
 			end
 		elseif Hosting() then
 			-- Partyledaren har startat ett nytt spel, och mitt är slut.
-			if not (L.game.playing and o.Over() and leader and UnitGUID(leader) == host) then return end
+			if not (L.game.playing and o.Over() and (match or leader and UnitGUID(leader) == host)) then return end
 			Post("END", L.game.id)
 			CloseGame(nil, true)
 		end
 		local game, invite = L.game, L.invite
 		-- Ett spel jag satt i före en omladdning känns igen på skuldboken.
-		local known = was[id] or game and game.id == id or invite and invite.id == id
+		local known = match or was[id] or game and game.id == id or invite and invite.id == id
 			or phase == "p" and list:find(Me(), 1, true) and AB.Debts.Knows(id)
 		if not known and leader and UnitGUID(leader) ~= host then return end
 		if game and game.id ~= id then
@@ -776,12 +808,20 @@ function AB.Lobby(o)
 
 	-- Knapparna när rundan är slut. func: startar en revansch.
 	function L.OverButtons(func)
+		if AB.Tour.Match(L.game.id) then
+			return { { text = "Back to the tournament", color = GREEN, pulse = true, func = function()
+				L.Quit()
+				AB.OpenTournament()
+			end } }
+		end
 		if not Hosting() then return { { text = "Waiting for a rematch", off = true }, { text = "Leave", func = L.Leave } } end
 		if not CanHost() then return { { text = "Close", func = L.Leave } } end
 		return { { text = "Rematch", color = GREEN, func = func, pulse = true }, { text = "Lobby", func = L.Back }, { text = "Close", func = L.Leave } }
 	end
 
-	function L.LeaveButton() return { text = leaving and "Sure?" or "Leave", func = ConfirmLeave } end
+	function L.LeaveButton()
+		return { text = leaving and "Sure?" or L.game and AB.Tour.Match(L.game.id) and "Forfeit" or "Leave", func = ConfirmLeave }
+	end
 
 	-- Bandets text utanför ett spel, eller nil när spelet får bestämma själv.
 	function L.Note()

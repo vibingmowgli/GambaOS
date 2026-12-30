@@ -94,8 +94,8 @@ end
 -- Flikar
 ---------------------------------------------------------------------------
 -- list: { { nyckel, text, ikon }, ... }
-local function BuildTabs(size, list, pick)
-	local bar = CreateFrame("Frame", nil, win)
+local function BuildTabs(parent, size, list, pick)
+	local bar = CreateFrame("Frame", nil, parent)
 	AB.Nine(bar, "BACKGROUND", "tcard", 40 / 128, 14)
 	bar.buttons = {}
 	for i, spec in ipairs(list) do
@@ -133,6 +133,8 @@ local function BuildTabs(size, list, pick)
 	end
 	return bar
 end
+
+AB.StatsKit = { Label = Label, Icon = Icon, Face = Face, Tabs = BuildTabs, Color = Color } -- används också av Tournament
 
 ---------------------------------------------------------------------------
 -- My Stats
@@ -483,12 +485,12 @@ function AB.BuildStats(d)
 		heads[i]:SetTexCoord(0, 1, 0, ART)
 		heads[i]:SetPoint("TOP")
 	end
-	tabs = BuildTabs(15, { { "mine", "My Stats", "person" }, { "board", "Leaderboard", "trophy" } }, function(key)
+	tabs = BuildTabs(win, 15, { { "mine", "My Stats", "person" }, { "board", "Leaderboard", "trophy" } }, function(key)
 		if key == tab then return end
 		tab, clock, offset = key, 0, 0
 		Refresh()
 	end)
-	filters = BuildTabs(14, { { "week", "This Week" }, { "all", "All Time" }, { "friends", "Friends" } }, function(key)
+	filters = BuildTabs(win, 14, { { "week", "This Week" }, { "all", "All Time" }, { "friends", "Friends" } }, function(key)
 		filter, offset = key, 0
 		Refresh()
 	end)

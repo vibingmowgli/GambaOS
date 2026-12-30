@@ -36,6 +36,16 @@ All games are for 2 to 5 players, and bots can fill the empty seats.
 | ![Scholomance Roulette](docs/roulette.jpg) | ![Gate of Scholomance](docs/gate.jpg) |
 | ![Death Roll](docs/deathroll.jpg) | ![Candy Slots](docs/candy.jpg) |
 
+## Tournaments
+
+The party or raid leader can start a tournament for 4 to 40 players. Everyone in the group with GambaOS is signed up automatically.
+
+- **You choose:** which games to play, a free tournament or a buy-in, extra gold in the pot, and how it is split between the top 1 to 5.
+- **Format:** two groups, three points per win, then playoffs and a final.
+- **Dashboard:** your next match, live matches, standings, who is knocked out, the bracket and every result.
+
+Blackjack is not part of tournaments, since the house has an edge there.
+
 ## Fair odds
 
 - In every game with a pot, all players pay the same buy-in and have the same odds.
@@ -44,6 +54,7 @@ All games are for 2 to 5 players, and bots can fill the empty seats.
 
 ## Apps
 
+- **Tournament**: groups, playoffs and a prize pool for your party or raid.
 - **Find Players**: see who wants to play right now, and post that you're looking.
 - **Debts**: who owes whom. Debts are crossed off when the gold has been traded.
 - **Stats**: your wins, your best streak, and a leaderboard with the people you've played with.

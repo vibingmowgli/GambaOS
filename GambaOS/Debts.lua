@@ -243,6 +243,7 @@ function D.Round(app, game, new, old, start, wait)
 	local t, winner = book.tables[game.id], game.ids[new.turn]
 	book.tables[game.id] = nil
 	AB.Stats.Record(t, game.id .. ":" .. new.n, winner)
+	AB.Tour.Result(game.id, winner, wait)
 	if t.stake <= 0 or IsBot(winner) then return end
 	local shown = GetTime() + (wait or 0) + 2.5
 	for i, id in ipairs(t.ids) do
@@ -258,6 +259,45 @@ function D.Round(app, game, new, old, start, wait)
 			Add(key, winner, t.names[winner], -t.stake * GOLD, app)
 		end
 	end
+end
+
+---------------------------------------------------------------------------
+-- Turneringar: en uträkning när allt är slut
+---------------------------------------------------------------------------
+-- Jag har gått med på insatsen (och är jag ledare på det extra i potten). gold: det mesta jag kan bli skyldig.
+function D.Agree(tour, gold)
+	local book = Book()
+	book.tours = book.tours or {}
+	book.tours[tour] = { max = gold * GOLD, at = time() }
+end
+
+-- list: { { from, to, guld, namnet på from, namnet på to } } med GUID. Kan anropas flera gånger.
+-- agreed: jag har sagt ja till insatsen, annars blir jag aldrig skyldig något.
+function D.Settle(tour, app, list, agreed)
+	for k, t in ipairs(list) do
+		local id = tour .. ":t" .. k
+		if Book().seen[id] then
+			-- redan bokfört
+		elseif t[2] == Me() then
+			Add(id, t[1], t[4], t[3] * GOLD, app)
+			Send("TRN", id, t[1], t[3] * GOLD, app) -- om hen gick innan turneringen var slut
+		elseif t[1] == Me() and agreed then
+			Add(id, t[2], t[5], -t[3] * GOLD, app)
+		end
+	end
+end
+
+-- Vinnaren påminner. Godtas bara för en turnering jag gått med i, och aldrig mer än jag gått med på.
+function HANDLERS.TRN(id, from, amount, app)
+	local book, tour = Book(), id:match("^(%d+):t%d+$")
+	local t = tour and book.tours and book.tours[tour]
+	if not t or book.seen[id] or amount <= 0 then return end
+	local sum = amount
+	for key, part in pairs(t.paid or {}) do if key ~= id then sum = sum + part end end
+	if sum > t.max then return end
+	t.paid = t.paid or {}
+	t.paid[id] = amount
+	Add(id, from, UnitName(UnitFor(from)), -amount, app)
 end
 
 ---------------------------------------------------------------------------
@@ -374,6 +414,7 @@ local function Prune()
 			book.tables[id] = nil
 		end
 	end
+	for id, t in pairs(book.tours or {}) do if now - t.at > 14 * DAY then book.tours[id] = nil end end
 	for id, m in pairs(book.out) do if now - m.at > 30 * DAY then book.out[id] = nil end end
 end
 
