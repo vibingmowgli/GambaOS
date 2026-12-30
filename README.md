@@ -5,7 +5,12 @@
 <p align="center">A phone and a laptop inside World of Warcraft, full of party games for you and your group.</p>
 
 <p align="center">
-  <a href="https://github.com/vibingmowgli/GambaOS/releases/latest/download/GambaOS.zip"><b>⬇ Download the latest version</b></a>
+  <a href="https://github.com/vibingmowgli/GambaOS/releases/latest/download/GambaOS.zip"><img src="https://img.shields.io/github/v/release/vibingmowgli/GambaOS?label=Download%20GambaOS&style=for-the-badge&color=2ea043" height="44" alt="Download the latest version of GambaOS"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/vibingmowgli/GambaOS/releases/latest/download/GambaOS.zip"><b>⬇ Download the latest version (zip)</b></a>
+  &nbsp;·&nbsp; <a href="#install">How to install</a>
   &nbsp;·&nbsp; <a href="https://github.com/vibingmowgli/GambaOS/releases">All versions</a>
   &nbsp;·&nbsp; <a href="CHANGELOG.md">What's new</a>
 </p>
