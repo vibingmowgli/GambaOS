@@ -1,0 +1,11 @@
+GambaOS - how to install
+
+1. Close World of Warcraft completely.
+2. If you have an older version, delete the old "GambaOS" folder first.
+   Also delete the folder "AzerothBook" if you have it. That was the old name.
+3. Copy the folder "GambaOS" to:
+   World of Warcraft\_forever_\Interface\AddOns
+4. Do not rename the folder.
+5. Start the game, make sure GambaOS is enabled under AddOns, and type /gamba
+
+Everyone who plays together needs the same version.
